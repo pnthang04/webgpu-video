@@ -1,6 +1,6 @@
 """Convert the ONNX ESPCN model to a flat weight file and write a test fixture.
 
-    uv run --with onnx --with onnxruntime --with numpy scripts/convert_model.py
+    uv run --with onnx --with onnxruntime --with numpy scripts/convert_espcn.py
 """
 
 import json

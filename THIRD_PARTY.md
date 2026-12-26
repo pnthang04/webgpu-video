@@ -7,4 +7,4 @@
 | ONNX Runtime Web, used only by the benchmark page | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT |
 
 The ONNX file was modified: the input size was made dynamic and the final reshape steps were replaced by an
-equivalent `DepthToSpace`. `scripts/convert_model.py` makes the change and checks that the results match.
+equivalent `DepthToSpace`. `scripts/convert_espcn.py` makes the change and checks that the results match.

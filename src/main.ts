@@ -1,7 +1,6 @@
 import { loadModel } from './engine/model';
-import type { Variant } from './engine/shaders';
-import { fastVariants, openGpu, Upscaler } from './engine/upscaler';
-import { VARIANT_LABELS } from './labels';
+import { openGpu, Upscaler } from './engine/upscaler';
+import { KERNELS } from './labels';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video = $<HTMLVideoElement>('video');
@@ -21,7 +20,7 @@ function say(text: string, isError = false): void {
 
 async function start(): Promise<void> {
   const gpu = await openGpu();
-  const model = await loadModel('./models/espcn-x3');
+  const model = await loadModel('./models/spanv2-x4');
   const format = navigator.gpu.getPreferredCanvasFormat();
   const context = canvas.getContext('webgpu')!;
   context.configure({ device: gpu.device, format, alphaMode: 'opaque' });
@@ -31,19 +30,20 @@ async function start(): Promise<void> {
 
   // Which version wins depends on the GPU, so try them here and start with the fastest.
   say('Đang chuẩn bị shader và chọn cách tính nhanh nhất cho máy này…');
-  const upscalers = new Map<Variant, Upscaler>();
+  const upscalers = new Map<string, Upscaler>();
   let best = Infinity;
-  for (const variant of fastVariants(gpu)) {
-    const candidate = await Upscaler.create(gpu, model, variant);
+  for (const [label, kernel] of Object.entries(KERNELS)) {
+    const candidate = await Upscaler.create(gpu, model, kernel);
     const ms = await candidate.measure(320, 180);
-    upscalers.set(variant, candidate);
-    variantSelect.add(new Option(VARIANT_LABELS[variant], variant));
+    candidate.release();
+    upscalers.set(label, candidate);
+    variantSelect.add(new Option(label, label));
     if (ms < best) {
       best = ms;
-      variantSelect.value = variant;
+      variantSelect.value = label;
     }
   }
-  let upscaler = upscalers.get(variantSelect.value as Variant)!;
+  let upscaler = upscalers.get(variantSelect.value)!;
   let hasResult = false;
   let inFlight = 0;
   let dropped = 0;
@@ -101,7 +101,7 @@ async function start(): Promise<void> {
   });
   heightSelect.addEventListener('change', restart);
   variantSelect.addEventListener('change', () => {
-    upscaler = upscalers.get(variantSelect.value as Variant)!;
+    upscaler = upscalers.get(variantSelect.value)!;
     hasResult = false;
     restart();
   });

@@ -1,7 +1,13 @@
-import type { Variant } from './engine/shaders';
+import type { Kernel } from './engine/shaders';
 
-export const VARIANT_LABELS: Record<Variant, string> = {
-  naive: 'Cơ bản, từng số một',
-  packed: 'Gộp 4 kênh, 32-bit',
-  'packed-f16': 'Gộp 4 kênh, 16-bit',
+const packed = (scalar: Kernel['scalar'], ...block: [number, number]): Kernel => ({ scalar, workgroup: [8, 8], block });
+
+/** The slow starting point. See `Kernel.naive`. */
+export const NAIVE: Kernel = { naive: true, scalar: 'f32', workgroup: [8, 8], block: [1, 1] };
+
+/** Safe at video size. The page measures them and starts with the fastest. */
+export const KERNELS: Record<string, Kernel> = {
+  '1 điểm ảnh mỗi lượt': packed('f32', 1, 1),
+  '2 điểm ảnh mỗi lượt': packed('f32', 2, 1),
+  '4 điểm ảnh mỗi lượt': packed('f32', 2, 2),
 };

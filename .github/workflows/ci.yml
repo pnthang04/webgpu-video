@@ -35,7 +35,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Weights match the original ONNX file
         run: |
-          uv run --no-project --python 3.12 --with onnx --with onnxruntime --with numpy scripts/convert_model.py
+          uv run --no-project --python 3.12 --with onnx --with onnxruntime --with numpy scripts/convert_espcn.py
           git diff --exit-code -- public/models/espcn-x3.bin public/models/espcn-x3.json
       - name: Model beats bicubic on video frames
         run: >

@@ -5,3 +5,6 @@ dist/
 .DS_Store
 __pycache__/
 .venv/
+
+# Test clips from scripts/fetch_clips.py
+data/

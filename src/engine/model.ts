@@ -6,12 +6,34 @@ export interface ConvLayer {
   /** Offsets into the weight file, counted in floats. Weights are stored as [out][in][ky][kx]. */
   weightOffset: number;
   biasOffset: number;
+  /**
+   * SPANV2 block ending: with f the convolution result and x the output of layer `skip`, write
+   * (f + x) * (weights · f + bias). The weights are a 1x1 convolution stored as [out][in].
+   */
+  attention?: { skip: number; weightOffset: number; biasOffset: number };
+}
+
+/**
+ * SPANV2 ending: a 5x5 convolution of the input colors, plus a 3x3 depthwise and a 1x1 convolution
+ * of the last features.
+ */
+export interface HeadLayer {
+  inChannels: number;
+  outChannels: number;
+  /** [out][color][5][5] */
+  pixelWeightOffset: number;
+  /** [in][3][3] */
+  depthWeightOffset: number;
+  /** [out][in] */
+  pointWeightOffset: number;
 }
 
 export interface Model {
   name: string;
   scale: number;
   layers: ConvLayer[];
+  /** Models with a head read and write color. The others only handle brightness. */
+  head?: HeadLayer;
   data: Float32Array<ArrayBuffer>;
 }
 
@@ -21,7 +43,14 @@ export async function loadModel(baseUrl: string): Promise<Model> {
   return { ...(await manifest.json()), data: new Float32Array(await weights.arrayBuffer()) };
 }
 
+/** Numbers per input pixel: 1 for brightness, 3 for color. */
+export const inputChannels = (model: Model) => model.layers[0].inChannels;
+
 /** Multiply-accumulate operations needed for one input pixel. */
-export function macsPerPixel(model: Model): number {
-  return model.layers.reduce((sum, l) => sum + l.kernel ** 2 * l.inChannels * l.outChannels, 0);
+export function macsPerPixel({ layers, head }: Model): number {
+  const convs = layers.reduce(
+    (sum, l) => sum + l.kernel ** 2 * l.inChannels * l.outChannels + (l.attention ? l.outChannels ** 2 : 0),
+    0,
+  );
+  return convs + (head ? 75 * head.outChannels + 9 * head.inChannels + head.inChannels * head.outChannels : 0);
 }

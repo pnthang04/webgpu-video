@@ -1,0 +1,362 @@
+[
+ {
+  "clip": "animation",
+  "crf": null,
+  "model": "espcn-x3",
+  "bicubicPsnr": 35.07,
+  "psnrGain": 0.05,
+  "bicubicSsim": 0.8894,
+  "ssimGain": 0.0171
+ },
+ {
+  "clip": "animation",
+  "crf": 18,
+  "model": "espcn-x3",
+  "bicubicPsnr": 34.14,
+  "psnrGain": -0.11,
+  "bicubicSsim": 0.8793,
+  "ssimGain": 0.0037
+ },
+ {
+  "clip": "animation",
+  "crf": 23,
+  "model": "espcn-x3",
+  "bicubicPsnr": 33.49,
+  "psnrGain": -0.34,
+  "bicubicSsim": 0.8657,
+  "ssimGain": -0.0028
+ },
+ {
+  "clip": "animation",
+  "crf": 28,
+  "model": "espcn-x3",
+  "bicubicPsnr": 32.32,
+  "psnrGain": -0.52,
+  "bicubicSsim": 0.837,
+  "ssimGain": -0.01
+ },
+ {
+  "clip": "animation",
+  "crf": null,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 33.05,
+  "psnrGain": 1.46,
+  "bicubicSsim": 0.8388,
+  "ssimGain": 0.0288
+ },
+ {
+  "clip": "animation",
+  "crf": 18,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 32.42,
+  "psnrGain": 0.39,
+  "bicubicSsim": 0.8299,
+  "ssimGain": 0.012
+ },
+ {
+  "clip": "animation",
+  "crf": 23,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 31.9,
+  "psnrGain": 0.11,
+  "bicubicSsim": 0.8178,
+  "ssimGain": 0.0054
+ },
+ {
+  "clip": "animation",
+  "crf": 28,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 30.89,
+  "psnrGain": -0.19,
+  "bicubicSsim": 0.7921,
+  "ssimGain": -0.0033
+ },
+ {
+  "clip": "dark",
+  "crf": null,
+  "model": "espcn-x3",
+  "bicubicPsnr": 39.82,
+  "psnrGain": -0.65,
+  "bicubicSsim": 0.9635,
+  "ssimGain": -0.0339
+ },
+ {
+  "clip": "dark",
+  "crf": 18,
+  "model": "espcn-x3",
+  "bicubicPsnr": 37.4,
+  "psnrGain": -0.9,
+  "bicubicSsim": 0.9252,
+  "ssimGain": -0.0697
+ },
+ {
+  "clip": "dark",
+  "crf": 23,
+  "model": "espcn-x3",
+  "bicubicPsnr": 36.2,
+  "psnrGain": -0.81,
+  "bicubicSsim": 0.9126,
+  "ssimGain": -0.0683
+ },
+ {
+  "clip": "dark",
+  "crf": 28,
+  "model": "espcn-x3",
+  "bicubicPsnr": 34.54,
+  "psnrGain": -0.65,
+  "bicubicSsim": 0.8957,
+  "ssimGain": -0.0687
+ },
+ {
+  "clip": "dark",
+  "crf": null,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 38.12,
+  "psnrGain": 2.12,
+  "bicubicSsim": 0.9512,
+  "ssimGain": 0.01
+ },
+ {
+  "clip": "dark",
+  "crf": 18,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 36.41,
+  "psnrGain": 0.37,
+  "bicubicSsim": 0.9144,
+  "ssimGain": -0.0024
+ },
+ {
+  "clip": "dark",
+  "crf": 23,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 35.32,
+  "psnrGain": -0.07,
+  "bicubicSsim": 0.9008,
+  "ssimGain": -0.0038
+ },
+ {
+  "clip": "dark",
+  "crf": 28,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 33.78,
+  "psnrGain": -0.26,
+  "bicubicSsim": 0.8841,
+  "ssimGain": -0.0041
+ },
+ {
+  "clip": "detail",
+  "crf": null,
+  "model": "espcn-x3",
+  "bicubicPsnr": 31.5,
+  "psnrGain": 0.51,
+  "bicubicSsim": 0.9064,
+  "ssimGain": 0.0065
+ },
+ {
+  "clip": "detail",
+  "crf": 18,
+  "model": "espcn-x3",
+  "bicubicPsnr": 30.14,
+  "psnrGain": 0.45,
+  "bicubicSsim": 0.8698,
+  "ssimGain": 0.0
+ },
+ {
+  "clip": "detail",
+  "crf": 23,
+  "model": "espcn-x3",
+  "bicubicPsnr": 29.34,
+  "psnrGain": 0.25,
+  "bicubicSsim": 0.848,
+  "ssimGain": -0.0033
+ },
+ {
+  "clip": "detail",
+  "crf": 28,
+  "model": "espcn-x3",
+  "bicubicPsnr": 28.18,
+  "psnrGain": 0.03,
+  "bicubicSsim": 0.8157,
+  "ssimGain": -0.0073
+ },
+ {
+  "clip": "detail",
+  "crf": null,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 29.15,
+  "psnrGain": 3.13,
+  "bicubicSsim": 0.8508,
+  "ssimGain": 0.0635
+ },
+ {
+  "clip": "detail",
+  "crf": 18,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 28.18,
+  "psnrGain": 1.15,
+  "bicubicSsim": 0.8166,
+  "ssimGain": 0.0278
+ },
+ {
+  "clip": "detail",
+  "crf": 23,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 27.53,
+  "psnrGain": 0.67,
+  "bicubicSsim": 0.7953,
+  "ssimGain": 0.0175
+ },
+ {
+  "clip": "detail",
+  "crf": 28,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 26.58,
+  "psnrGain": 0.27,
+  "bicubicSsim": 0.7656,
+  "ssimGain": 0.0075
+ },
+ {
+  "clip": "face",
+  "crf": null,
+  "model": "espcn-x3",
+  "bicubicPsnr": 39.45,
+  "psnrGain": -0.35,
+  "bicubicSsim": 0.9179,
+  "ssimGain": 0.0008
+ },
+ {
+  "clip": "face",
+  "crf": 18,
+  "model": "espcn-x3",
+  "bicubicPsnr": 37.51,
+  "psnrGain": -0.09,
+  "bicubicSsim": 0.9004,
+  "ssimGain": -0.0088
+ },
+ {
+  "clip": "face",
+  "crf": 23,
+  "model": "espcn-x3",
+  "bicubicPsnr": 36.95,
+  "psnrGain": -0.1,
+  "bicubicSsim": 0.8954,
+  "ssimGain": -0.0085
+ },
+ {
+  "clip": "face",
+  "crf": 28,
+  "model": "espcn-x3",
+  "bicubicPsnr": 36.12,
+  "psnrGain": -0.12,
+  "bicubicSsim": 0.8898,
+  "ssimGain": -0.0082
+ },
+ {
+  "clip": "face",
+  "crf": null,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 38.6,
+  "psnrGain": 0.67,
+  "bicubicSsim": 0.9079,
+  "ssimGain": 0.0058
+ },
+ {
+  "clip": "face",
+  "crf": 18,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 36.92,
+  "psnrGain": 0.06,
+  "bicubicSsim": 0.895,
+  "ssimGain": -0.0004
+ },
+ {
+  "clip": "face",
+  "crf": 23,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 36.29,
+  "psnrGain": -0.01,
+  "bicubicSsim": 0.8907,
+  "ssimGain": -0.0011
+ },
+ {
+  "clip": "face",
+  "crf": 28,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 35.41,
+  "psnrGain": -0.05,
+  "bicubicSsim": 0.8858,
+  "ssimGain": -0.0013
+ },
+ {
+  "clip": "text",
+  "crf": null,
+  "model": "espcn-x3",
+  "bicubicPsnr": 15.81,
+  "psnrGain": 0.84,
+  "bicubicSsim": 0.6651,
+  "ssimGain": 0.0231
+ },
+ {
+  "clip": "text",
+  "crf": 18,
+  "model": "espcn-x3",
+  "bicubicPsnr": 15.72,
+  "psnrGain": 0.85,
+  "bicubicSsim": 0.6509,
+  "ssimGain": 0.0237
+ },
+ {
+  "clip": "text",
+  "crf": 23,
+  "model": "espcn-x3",
+  "bicubicPsnr": 15.61,
+  "psnrGain": 0.82,
+  "bicubicSsim": 0.6379,
+  "ssimGain": 0.0272
+ },
+ {
+  "clip": "text",
+  "crf": 28,
+  "model": "espcn-x3",
+  "bicubicPsnr": 15.48,
+  "psnrGain": 0.77,
+  "bicubicSsim": 0.6203,
+  "ssimGain": 0.0267
+ },
+ {
+  "clip": "text",
+  "crf": null,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 14.38,
+  "psnrGain": 2.46,
+  "bicubicSsim": 0.5284,
+  "ssimGain": 0.2554
+ },
+ {
+  "clip": "text",
+  "crf": 18,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 14.24,
+  "psnrGain": 1.86,
+  "bicubicSsim": 0.5065,
+  "ssimGain": 0.201
+ },
+ {
+  "clip": "text",
+  "crf": 23,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 14.16,
+  "psnrGain": 1.44,
+  "bicubicSsim": 0.4921,
+  "ssimGain": 0.1641
+ },
+ {
+  "clip": "text",
+  "crf": 28,
+  "model": "spanv2-x4",
+  "bicubicPsnr": 14.04,
+  "psnrGain": 1.11,
+  "bicubicSsim": 0.4739,
+  "ssimGain": 0.129
+ }
+]

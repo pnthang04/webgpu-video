@@ -1,24 +1,30 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { upscaleOnCpu } from '../src/engine/cpu';
+import { featuresOnCpu, maxDifference, pixelShuffle } from '../src/engine/cpu';
 import type { Model } from '../src/engine/model';
 import { fromHalf, groupsOf4, packBias, packWeights, toHalf } from '../src/engine/weights';
-import fixture from './fixtures/espcn-x3.json';
+import espcnFixture from './fixtures/espcn-x3.json';
+import spanFixture from './fixtures/spanv2-x4.json';
 
 const file = (name: string) => readFileSync(new URL(`../public/models/${name}`, import.meta.url));
-const bytes = file('espcn-x3.bin');
-const model: Model = {
-  ...JSON.parse(file('espcn-x3.json').toString()),
-  data: new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+const load = (name: string): Model => {
+  const bytes = file(`${name}.bin`);
+  const data = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  return { ...JSON.parse(file(`${name}.json`).toString()), data };
 };
+const model = load('espcn-x3');
+const span = load('spanv2-x4');
 
 describe('CPU reference', () => {
-  it('matches ONNX Runtime', () => {
-    const { width, height, input, output } = fixture;
-    const actual = upscaleOnCpu(model, Float32Array.from(input), width, height);
+  it.each([
+    ['ESPCN', model, { ...espcnFixture, margin: 0 }],
+    ['SPANV2', span, spanFixture],
+  ])('matches ONNX Runtime on %s', (_, { scale, head, ...rest }, { width, height, margin, input, output }) => {
+    const colors = head ? 3 : 1;
+    const features = featuresOnCpu({ scale, head, ...rest }, Float32Array.from(input), width, height);
+    const actual = pixelShuffle(features, width, height, scale, colors);
     expect(actual.length).toBe(output.length);
-    const worst = Math.max(...output.map((value, i) => Math.abs(value - actual[i])));
-    expect(worst).toBeLessThan(1e-5);
+    expect(maxDifference(actual, output, width * scale, colors, margin * scale)).toBeLessThan(1e-5);
   });
 });
 
@@ -31,9 +37,9 @@ describe('packed weights', () => {
     const outGroups = groupsOf4(outChannels);
     // Walk the packed array in shader order and look each value up in the original layout.
     let at = 0;
-    for (let ky = 0; ky < kernel; ky++)
-      for (let kx = 0; kx < kernel; kx++)
-        for (let ig = 0; ig < inGroups; ig++)
+    for (let ig = 0; ig < inGroups; ig++)
+      for (let ky = 0; ky < kernel; ky++)
+        for (let kx = 0; kx < kernel; kx++)
           for (let og = 0; og < outGroups; og++)
             for (let column = 0; column < columns; column++)
               for (let row = 0; row < 4; row++) {
@@ -48,7 +54,7 @@ describe('packed weights', () => {
 
   it('pads the bias to a multiple of four', () => {
     const last = model.layers[model.layers.length - 1];
-    expect(packBias(last, model.data)).toHaveLength(12);
+    expect(packBias(last.biasOffset, last.outChannels, model.data)).toHaveLength(12);
   });
 });
 

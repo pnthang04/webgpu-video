@@ -1,0 +1,153 @@
+{
+  "name": "SPANV2 x4",
+  "scale": 4,
+  "layers": [
+    {
+      "kernel": 3,
+      "inChannels": 3,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 0,
+      "biasOffset": 864
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 896,
+      "biasOffset": 10112
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 10144,
+      "biasOffset": 19360
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 19392,
+      "biasOffset": 28608
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 28640,
+      "biasOffset": 37856
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": false,
+      "weightOffset": 37888,
+      "biasOffset": 47104,
+      "attention": {
+        "skip": 2,
+        "weightOffset": 47136,
+        "biasOffset": 48160
+      }
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 48192,
+      "biasOffset": 57408
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 57440,
+      "biasOffset": 66656
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": false,
+      "weightOffset": 66688,
+      "biasOffset": 75904,
+      "attention": {
+        "skip": 5,
+        "weightOffset": 75936,
+        "biasOffset": 76960
+      }
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 76992,
+      "biasOffset": 86208
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 86240,
+      "biasOffset": 95456
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": false,
+      "weightOffset": 95488,
+      "biasOffset": 104704,
+      "attention": {
+        "skip": 8,
+        "weightOffset": 104736,
+        "biasOffset": 105760
+      }
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 105792,
+      "biasOffset": 115008
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 115040,
+      "biasOffset": 124256
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 32,
+      "relu": false,
+      "weightOffset": 124288,
+      "biasOffset": 133504,
+      "attention": {
+        "skip": 11,
+        "weightOffset": 133536,
+        "biasOffset": 134560
+      }
+    }
+  ],
+  "head": {
+    "inChannels": 32,
+    "outChannels": 48,
+    "pixelWeightOffset": 134592,
+    "depthWeightOffset": 138192,
+    "pointWeightOffset": 138480
+  }
+}

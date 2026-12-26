@@ -1,38 +1,79 @@
-import type { ConvLayer } from './model';
+import type { ConvLayer, HeadLayer } from './model';
 
 export const groupsOf4 = (channels: number) => Math.ceil(channels / 4);
+
+type Shape = Pick<ConvLayer, 'kernel' | 'inChannels' | 'outChannels' | 'weightOffset'>;
 
 /**
  * Reorder weights so the shader reads them front to back.
  *
  * Four input channels and four output channels form one mat4x4, whose column j holds the weights
- * from input channel j. Matrices are ordered [ky][kx][input group][output group]. A layer with a
+ * from input channel j. Matrices are ordered [input group][ky][kx][output group]. A layer with a
  * single input channel stores one vec4 per output group instead.
  */
-export function packWeights(layer: ConvLayer, data: Float32Array): Float32Array<ArrayBuffer> {
+export function packWeights(layer: Shape, data: Float32Array): Float32Array<ArrayBuffer> {
   const { kernel, inChannels, outChannels, weightOffset } = layer;
   const outGroups = groupsOf4(outChannels);
   const columns = inChannels === 1 ? 1 : 4;
-  const inGroups = inChannels === 1 ? 1 : groupsOf4(inChannels);
-  const packed = new Float32Array(kernel * kernel * inGroups * outGroups * columns * 4);
+  const taps = kernel * kernel;
+  const packed = new Float32Array(taps * Math.ceil(inChannels / columns) * outGroups * columns * 4);
   for (let o = 0; o < outChannels; o++) {
     for (let i = 0; i < inChannels; i++) {
-      for (let ky = 0; ky < kernel; ky++) {
-        for (let kx = 0; kx < kernel; kx++) {
-          const block = ((ky * kernel + kx) * inGroups + Math.floor(i / columns)) * outGroups + (o >> 2);
-          packed[(block * columns + (i % columns)) * 4 + (o & 3)] =
-            data[weightOffset + ((o * inChannels + i) * kernel + ky) * kernel + kx];
-        }
+      for (let tap = 0; tap < taps; tap++) {
+        const block = (Math.floor(i / columns) * taps + tap) * outGroups + (o >> 2);
+        packed[(block * columns + (i % columns)) * 4 + (o & 3)] = data[weightOffset + (o * inChannels + i) * taps + tap];
       }
     }
   }
   return packed;
 }
 
-export function packBias(layer: ConvLayer, data: Float32Array): Float32Array<ArrayBuffer> {
-  const packed = new Float32Array(groupsOf4(layer.outChannels) * 4);
-  packed.set(data.subarray(layer.biasOffset, layer.biasOffset + layer.outChannels));
+const WINOGRAD = [
+  [1, 0, 0],
+  [0.5, 0.5, 0.5],
+  [0.5, -0.5, 0.5],
+  [0, 0, 1],
+];
+
+/** 3x3 weights turned into the 16 products of Winograd F(2x2, 3x3), as [product][input group][output group]. */
+export function packWinograd(layer: Shape, data: Float32Array): Float32Array<ArrayBuffer> {
+  const { inChannels, outChannels, weightOffset } = layer;
+  const [inGroups, outGroups] = [groupsOf4(inChannels), groupsOf4(outChannels)];
+  const packed = new Float32Array(16 * inGroups * outGroups * 16);
+  for (let o = 0; o < outChannels; o++) {
+    for (let i = 0; i < inChannels; i++) {
+      const at = weightOffset + (o * inChannels + i) * 9;
+      for (let part = 0; part < 16; part++) {
+        const [row, column] = [WINOGRAD[part >> 2], WINOGRAD[part & 3]];
+        let sum = 0;
+        for (let k = 0; k < 9; k++) sum += row[Math.floor(k / 3)] * column[k % 3] * data[at + k];
+        packed[(((part * inGroups + (i >> 2)) * outGroups + (o >> 2)) * 4 + (i & 3)) * 4 + (o & 3)] = sum;
+      }
+    }
+  }
   return packed;
+}
+
+/** Pad to a multiple of 4 values, so the shader can read vec4s. */
+export function packBias(offset: number, channels: number, data: Float32Array): Float32Array<ArrayBuffer> {
+  const packed = new Float32Array(groupsOf4(channels) * 4);
+  packed.set(data.subarray(offset, offset + channels));
+  return packed;
+}
+
+/** The three weight buffers of `headShader`, in binding order. */
+export function packHead(head: HeadLayer, data: Float32Array): Float32Array<ArrayBuffer>[] {
+  const { inChannels, outChannels, pixelWeightOffset, depthWeightOffset, pointWeightOffset } = head;
+  const stride = groupsOf4(inChannels) * 4;
+  const depth = new Float32Array(9 * stride);
+  for (let i = 0; i < inChannels; i++) {
+    for (let tap = 0; tap < 9; tap++) depth[tap * stride + i] = data[depthWeightOffset + i * 9 + tap];
+  }
+  return [
+    packWeights({ kernel: 5, inChannels: 3, outChannels, weightOffset: pixelWeightOffset }, data),
+    depth,
+    packWeights({ kernel: 1, inChannels, outChannels, weightOffset: pointWeightOffset }, data),
+  ];
 }
 
 const f32 = new Float32Array(1);

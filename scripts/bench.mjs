@@ -44,7 +44,7 @@ try {
   let page;
   for (let i = 0; i < 50 && !page; i++) {
     const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-    page = targets.find((target) => target.type === 'page' && target.url.startsWith(values.url));
+    page = targets.find((target) => target.type === 'page' && target.url.startsWith(values.url.split('#')[0]));
     if (!page) await sleep(100);
   }
   if (!page) throw new Error(`Cannot open ${values.url}. Is the dev server running?`);
