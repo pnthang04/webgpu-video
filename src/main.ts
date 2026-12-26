@@ -40,6 +40,7 @@ async function start(): Promise<void> {
   let inFlight = 0;
   let trialRunning = false;
   let dropped = 0;
+  let warned = false;
   let finished: number[] = [];
   let timings: number[] = [];
   let player: Player | undefined;
@@ -81,6 +82,10 @@ async function start(): Promise<void> {
       canvas.height = height * model.scale;
       $('stage').style.aspectRatio = `${width} / ${height}`;
       $('size').textContent = `${width}×${height} → ${canvas.width}×${canvas.height}`;
+    }
+    if (event.height > MAX_HEIGHT && !warned) {
+      warned = true;
+      say(`Video cao ${event.height}p được thu về ${MAX_HEIGHT}p để thử. Với video đã nét sẵn, xem bản gốc vẫn tốt hơn.`);
     }
     modelIsLive = modeSelect.value === 'on' || controller.phase === 'live';
     const runModel = modelIsLive || controller.phase === 'shadow';
@@ -131,17 +136,25 @@ async function start(): Promise<void> {
     void player.play();
   });
 
+  let request = 0;
   const open = async (file: Blob, name: string) => {
+    const current = ++request;
     player?.close();
+    player = undefined;
     hasResult = modelIsLive = false;
     last = undefined;
+    warned = false;
     restart();
     try {
-      player = await openPlayer(file, video, processFrame);
+      const opened = await openPlayer(file, video, processFrame);
+      // Another file was chosen in the meantime.
+      if (current !== request) return opened.close();
+      player = opened;
+      say(`Đang phát: ${name}. Kéo ngang trên hình để so sánh.`);
       await player.play();
       playButton.textContent = 'Tạm dừng';
-      say(`Đang phát: ${name}. Kéo ngang trên hình để so sánh.`);
     } catch {
+      if (current !== request) return;
       say(`Không phát được ${name}. Trình duyệt có thể không hỗ trợ định dạng này.`, true);
     }
   };
