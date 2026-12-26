@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # Also fails the step when a command before a pipe fails.
+
+jobs:
+  web:
+    name: Test and build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with: { path: dist }
+
+  model:
+    name: Model quality gate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Weights match the original ONNX file
+        run: |
+          uv run --no-project --python 3.12 --with onnx --with onnxruntime --with numpy scripts/convert_model.py
+          git diff --exit-code -- public/models/espcn-x3.bin public/models/espcn-x3.json
+      - name: Model beats bicubic on video frames
+        run: >
+          uv run --no-project --python 3.12 --with onnxruntime --with numpy --with pillow
+          --with opencv-python-headless scripts/check_quality.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+  kubernetes:
+    name: Kubernetes rollout
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and start a cluster
+        run: |
+          docker build -t webgpu-video:local .
+          kind create cluster --wait 120s
+          kind load docker-image webgpu-video:local
+      - name: Deploy
+        run: |
+          kubectl apply -k k8s
+          kubectl rollout status deployment/webgpu-video --timeout=120s
+      - name: Update without dropping a request
+        run: |
+          kubectl run probe --image=curlimages/curl:8.11.1 --restart=Never --command -- sh -c '
+            failed=0
+            for i in $(seq 300); do
+              curl -fsS -m 2 -o /dev/null http://webgpu-video/ || failed=$((failed + 1))
+              sleep 0.1
+            done
+            echo "failed requests: $failed"
+            test "$failed" -eq 0'
+          kubectl wait --for=condition=Ready pod/probe --timeout=60s
+          kubectl rollout restart deployment/webgpu-video
+          kubectl rollout status deployment/webgpu-video --timeout=120s
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/probe --timeout=120s
+      - name: Show the cluster state
+        if: always()
+        run: |
+          kubectl logs probe || true
+          kubectl get pods,hpa,pdb -o wide
+          kubectl describe pods -l app=webgpu-video | tail -40
+
+  deploy:
+    name: Publish the demo
+    if: github.ref == 'refs/heads/main'
+    needs: [web, model, kubernetes]
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

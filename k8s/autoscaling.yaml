@@ -1,0 +1,22 @@
+# Needs metrics-server in the cluster. Without it, the copy count stays at the minimum.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: webgpu-video
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: webgpu-video }
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+# Keep at least one copy running while machines are being drained.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: webgpu-video
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: webgpu-video }

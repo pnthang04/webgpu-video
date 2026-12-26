@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Đo tốc độ · Làm nét video bằng WebGPU</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Đo tốc độ trên máy bạn</h1>
+      <p>Cùng một model, so engine này với ONNX Runtime Web.</p>
+      <nav><a href="./">Về trang chính</a></nav>
+    </header>
+    <main>
+      <div id="controls">
+        <button id="run" type="button">Chạy phép đo</button>
+        <button id="copy" type="button" disabled>Chép kết quả JSON</button>
+      </div>
+      <p id="message" role="status">Đóng bớt tab và ứng dụng nặng để số đo ổn định.</p>
+      <table>
+        <thead>
+          <tr><th>Cách chạy</th><th>Thời gian mỗi khung</th><th>Khung mỗi giây</th><th>So với ONNX Runtime</th><th>Sai số lớn nhất</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </main>
+    <script type="module" src="/src/bench.ts"></script>
+  </body>
+</html>

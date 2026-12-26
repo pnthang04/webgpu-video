@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-26T17:32:50.671Z",
+  "gpu": "amd rdna-1",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+  "input": [
+    640,
+    360
+  ],
+  "results": [
+    {
+      "id": "onnxruntime-web",
+      "label": "ONNX Runtime Web (WebGPU)",
+      "medianMs": 81.70000000111759,
+      "p95Ms": 88.90000000037253,
+      "runs": 40,
+      "maxError": 9.360900878885303e-7
+    },
+    {
+      "id": "packed",
+      "label": "Gộp 4 kênh, 32-bit",
+      "medianMs": 20.299999998882413,
+      "p95Ms": 21.40000000037253,
+      "runs": 40,
+      "maxError": 6.657752991134913e-7
+    },
+    {
+      "id": "packed-f16",
+      "label": "Gộp 4 kênh, 16-bit",
+      "medianMs": 31.09999999962747,
+      "p95Ms": 32.19999999925494,
+      "runs": 40,
+      "maxError": 0.004748212500000015
+    }
+  ],
+  "tiny": {
+    "input": [
+      96,
+      54
+    ],
+    "naiveMs": 58.5,
+    "packedMs": 3.599999999627471
+  }
+}

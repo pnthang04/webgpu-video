@@ -1,0 +1,38 @@
+{
+  "name": "ESPCN x3",
+  "scale": 3,
+  "layers": [
+    {
+      "kernel": 5,
+      "inChannels": 1,
+      "outChannels": 64,
+      "relu": true,
+      "weightOffset": 0,
+      "biasOffset": 1600
+    },
+    {
+      "kernel": 3,
+      "inChannels": 64,
+      "outChannels": 64,
+      "relu": true,
+      "weightOffset": 1664,
+      "biasOffset": 38528
+    },
+    {
+      "kernel": 3,
+      "inChannels": 64,
+      "outChannels": 32,
+      "relu": true,
+      "weightOffset": 38592,
+      "biasOffset": 57024
+    },
+    {
+      "kernel": 3,
+      "inChannels": 32,
+      "outChannels": 9,
+      "relu": false,
+      "weightOffset": 57056,
+      "biasOffset": 59648
+    }
+  ]
+}

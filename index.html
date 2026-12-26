@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Làm nét video ngay khi đang phát, chạy bằng GPU của bạn. Video không rời khỏi máy." />
+    <title>Làm nét video bằng WebGPU</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Làm nét video ngay khi đang phát</h1>
+      <p>Chạy bằng GPU của bạn. Video không rời khỏi máy.</p>
+      <nav><a href="./bench.html">Đo tốc độ</a><a href="https://github.com/pnthang04/webgpu-video">GitHub</a></nav>
+    </header>
+    <main>
+      <div id="stage">
+        <canvas id="view"></canvas>
+        <div id="divider"></div>
+        <span class="tag before">Gốc</span><span class="tag after">Làm nét</span>
+        <input id="split" type="range" min="0" max="1" step="0.001" value="0.5" aria-label="Vị trí so sánh trước và sau" />
+      </div>
+      <p id="message" role="status">Đang mở GPU…</p>
+      <div id="controls">
+        <button id="play" type="button">Tạm dừng</button>
+        <label class="button">Mở video của bạn<input id="file" type="file" accept="video/*" /></label>
+        <label>Kích thước xử lý
+          <select id="height">
+            <option value="180">180p</option><option value="270">270p</option>
+            <option value="360" selected>360p</option><option value="480">480p</option>
+          </select>
+        </label>
+        <label>Cách tính <select id="variant"></select></label>
+      </div>
+      <section aria-label="Số đo">
+        <dl id="stats">
+          <div><dt>Khung hình mỗi giây</dt><dd id="fps">–</dd></div>
+          <div><dt>GPU mỗi khung</dt><dd id="gpu-time">–</dd></div>
+          <div><dt>Khung bị bỏ</dt><dd id="dropped">0</dd></div>
+          <div><dt>Kích thước</dt><dd id="size">–</dd></div>
+          <div><dt>GPU</dt><dd id="gpu-name">–</dd></div>
+        </dl>
+        <ul id="passes" aria-label="Thời gian từng bước"></ul>
+      </section>
+    </main>
+    <footer>Clip mẫu: Big Buck Bunny © Blender Foundation, giấy phép CC BY 3.0.</footer>
+    <video id="video" muted loop playsinline hidden></video>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

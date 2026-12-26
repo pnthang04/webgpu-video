@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.onnx binary
+*.bin binary
+*.mp4 binary
+*.webp binary
