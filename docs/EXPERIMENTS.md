@@ -21,24 +21,55 @@ SPANV2 ở 640×360 cần khoảng 32 tỷ phép nhân cộng, tức 64 tỷ ph�
 | Tính 2 điểm ảnh mỗi lượt thay vì 1 | 62,1 ms | 33,8 ms | Hai điểm cạnh nhau dùng chung phần lớn dữ liệu đầu vào và cùng bộ trọng số |
 | Xếp dữ liệu theo kênh | 33,8 ms | 28,5 ms | Các điểm cạnh nhau của một nhóm kênh nằm liền nhau trong bộ nhớ |
 | Lưu 16-bit, tính 32-bit | 28,5 ms | 28,7 ms | Không giúp trên RX 5500M, nhưng trên Radeon Vega giảm từ 115,4 xuống 92,3 ms |
-| Giải mã video bằng CPU | 71 ms | 26,5 ms | Xem mục dưới |
+| Giữ bộ nhớ GPU luôn bận, khi phát video | 72 ms | 27,5 ms | Xem mục dưới |
 
 Ngoài ra, các lớp không dùng cùng lúc chia nhau 4 vùng nhớ thay vì 16, và shader giống nhau chỉ biên dịch một lần.
 
-## Phát hiện lớn nhất: bộ giải mã video làm model chậm 2,7 lần
+## Phát hiện lớn nhất: model chậm 2,7 lần khi phát video thật
 
-Đo riêng thì model mất 26 ms, nhưng khi phát video thật lại mất 71 ms và chỉ còn 12 fps. Lần lượt loại trừ:
+Đo riêng thì model mất 26-30 ms. Khi phát video thật, nó mất 72 ms và demo chỉ còn 12 fps. Mất bốn giả thuyết mới tới được nguyên nhân:
 
-| Nghi ngờ | Cách thử | Kết quả |
+| Giả thuyết | Thí nghiệm | Kết quả |
 |---|---|---|
-| GPU chưa tăng xung | Cho model chạy liên tục 12 giây | Đứng yên ở 71 ms. Loại |
-| Phép đo dùng ảnh toàn số 0 | Đo lại bằng ảnh nhiễu | Chỉ chậm hơn 0-6%. Loại |
-| Vẽ lên màn hình | Ẩn canvas | Vẫn 71 ms. Loại |
-| **Bộ giải mã video trên GPU** | Tạm dừng video, rồi tắt giải mã bằng GPU | Vài giây sau khi dừng, 75 ms tụt còn 30 ms. Tắt hẳn thì phần lớn các lần đo còn 30 ms |
+| 1. GPU chưa kịp tăng xung | Cho model chạy liên tục 12 giây | Sai: đứng yên ở 71 ms |
+| 2. Bộ giải mã video trên GPU | Tắt giải mã bằng GPU | **Đúng một nửa:** nhanh lên 30 ms, nhưng về sau vẫn thấy chậm từng đợt, cả khi không có video |
+| 3. Vùng nhớ của model bị đẩy khỏi VRAM | Lúc đang chậm, đo tốc độ chép trên vùng nhớ cũ và mới | Sai: cả hai đều nhanh như nhau |
+| 4. Driver hạ xung bộ nhớ | Đọc xung bộ nhớ cùng lúc với tốc độ model | **Đúng** |
 
-Cách sửa: trang tự đọc file MP4 và yêu cầu WebCodecs giải mã bằng CPU. Khi phát thật: **từ 12 lên 30 fps**.
+Manh mối quyết định đến từ việc ghi tốc độ theo từng giây thay vì lấy một con số trung bình. Model nhảy giữa **đúng hai mức**, 30 và 74 ms, mỗi đợt vài giây. Cùng lúc đó, phép nhân cộng thuần đứng yên ở 28 ms. Nhân GPU không đổi, vậy phải là bộ nhớ.
 
-Nguyên nhân sâu hơn thì **chưa chứng minh được**. Khả năng cao là driver giữ GPU ở mức xung thấp khi bộ giải mã chạy, nhưng trình duyệt không cho xem xung nhịp. Cũng chưa biết card khác có bị không.
+Trình duyệt không cho đọc xung nhịp, nhưng Windows thì có (`scripts/gpu_clocks.py`). Ghép hai chuỗi số đo theo thời gian, hai lượt, không có video:
+
+| Xung bộ nhớ | Xung nhân | Model mỗi khung |
+|---:|---:|---:|
+| 198 MHz | khoảng 1.450 MHz | **73 ms** |
+| 988 MHz | khoảng 1.430 MHz | **30 ms** |
+
+Vậy driver hạ bộ nhớ xuống mức tiết kiệm điện khi thấy nó không đủ bận. Cách sửa là giữ cho nó bận: sau mỗi khung, chép thêm một ít dữ liệu ngay trong VRAM. Phát video thật ở 30 fps, 6 vòng, thứ tự ngẫu nhiên:
+
+| Giải mã | Chép thêm | Tỷ lệ thời gian bị chậm | Từng vòng | Khung bị mất |
+|---|---:|---:|---|---:|
+| GPU | 0 | **100%** | 100% cả 6 vòng | 52% |
+| GPU | 64 MB | 12% | 0-23% | 17% |
+| GPU | 128 MB | 2% | 0-6% | 4% |
+| CPU | 0 | 26% | 21-29% | 34% |
+| CPU | 64 MB | 0% | 0-1% | 2% |
+| CPU | 128 MB | **0%** | 0% cả 6 vòng | 2% |
+
+Engine giờ chép thêm 128 MB mỗi khung, tốn khoảng 3 ms, nhưng chỉ trên dòng GPU đã đo (RDNA 1). Demo đạt 30 fps với cả hai cách giải mã.
+
+**Chắc tới đâu?**
+- Chắc: làm bộ nhớ bận hơn thì hết chậm. Khác biệt lặp lại ở cả 6 vòng, các nhóm không chồng lên nhau.
+- Chắc: khi phát thật bằng bộ giải mã GPU mà không chép thêm, bộ nhớ nằm ở 198 MHz 100% thời gian. Chép thêm 128 MB thì 0%.
+- Chưa rõ: vì sao bộ giải mã trên GPU làm driver dễ hạ xung hơn. Có [báo cáo tương tự trên RX 5700](https://community.amd.com:443/t5/graphics-cards/low-mem-clock-speed-when-videos-in-the-background-rx-5700/td-p/117999), cùng thế hệ: xung bộ nhớ tụt từ 1750 xuống 1000 MHz khi có video phát nền.
+- Chưa biết: card khác có bị không. Cách sửa cũng làm card tốn điện hơn.
+
+Chạy lại: `node scripts/bench.mjs --url "http://127.0.0.1:5199/playback-test.html#seed=1"`. Số liệu gốc: [playback-rx-5500m.json](benchmarks/playback-rx-5500m.json).
+
+**Bài học về cách đo:**
+- Phép đo trần của card bỏ qua các lượt đầu "để làm nóng", nên chính nó đánh thức bộ nhớ và che mất vấn đề.
+- Trung vị che mất việc có hai trạng thái. Phải xem cả chuỗi theo thời gian.
+- Đừng sửa code khi đang đo: server dev tự nạp lại trang và làm hỏng một vòng. Vòng đó đã bị bỏ.
 
 ## Cái gì không giúp
 
@@ -59,6 +90,6 @@ Bước attention tốn thêm khoảng 0,8 ms so với tích chập thường. B
 
 ## Tự bật và tự lùi
 
-Bản đầu chỉ đo từng khung lẻ rồi quyết định. Nó luôn từ chối, kể cả trên card đủ mạnh, vì GPU đang rảnh chạy ở xung thấp. Bản hiện tại cho model chạy ngầm trên mọi khung trong 1,5 giây rồi mới quyết định.
+Bản đầu chỉ đo từng khung lẻ rồi quyết định. Nó luôn từ chối, kể cả trên card đủ mạnh, vì GPU đang rảnh thì chạy chậm. Bản hiện tại cho model chạy ngầm trên mọi khung trong 1,5 giây rồi mới quyết định.
 
 Không có mức trung gian là có chủ ý. Thu video 360p xuống 270p trước khi làm nét thì nhanh hơn, nhưng kết quả gần như bằng cách phóng to thường (từ -0,06 đến +0,04 dB).

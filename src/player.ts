@@ -32,9 +32,9 @@ const SAMPLES_AHEAD = 60;
 const LONGEST_LAG_MS = 500;
 
 /**
- * Prefer decoding on the CPU. On an RX 5500M, letting the browser use the GPU's video decoder made
- * the model take 75 ms per frame instead of 30, even though the decoder is a separate part of the
- * chip. Only MP4 files with H.264 can be read this way; everything else uses a <video> element.
+ * Prefer decoding on the CPU. On an RX 5500M, the GPU's video decoder makes the model more likely to
+ * drop to less than half its speed. The workaround in upscaler.ts helps with both decoders, and this
+ * is the better starting point: see docs/EXPERIMENTS.md. Only MP4 files with H.264 can be read this way; everything else uses a <video> element.
  */
 export async function openPlayer(file: Blob, element: HTMLVideoElement, onFrame: OnFrame): Promise<Player> {
   return (await CpuPlayer.open(file, onFrame).catch(() => null)) ?? new ElementPlayer(file, element, onFrame);

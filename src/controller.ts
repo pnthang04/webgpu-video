@@ -81,7 +81,7 @@ export const MAX_LOST_WARMING_UP = 8;
 /** Frames looked at, and how many of them may be lost. */
 export const WINDOW = 30;
 export const MAX_LOST = 3;
-export const FIRST_WAIT_MS = 5000;
+export const FIRST_WAIT_MS = 2000;
 export const LONGEST_WAIT_MS = 300_000;
 /** After this long without a rollback, the waiting time starts from the beginning again. */
 export const STABLE_MS = 30_000;

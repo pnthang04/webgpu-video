@@ -40,6 +40,15 @@ export async function openGpu(): Promise<Gpu> {
   };
 }
 
+/**
+ * GPUs that slow the model down to less than half its speed for seconds at a time while playing video.
+ * The driver drops the memory clock from 988 to 198 MHz, because the model, paced at 30 fps, does not
+ * look busy enough. Copying this many MB after every frame prevents it and costs about 3 ms.
+ * Measured on an RX 5500M, see docs/EXPERIMENTS.md. Other GPUs are left alone until measured.
+ */
+const KEEP_MEMORY_BUSY_MB: Record<string, number> = { 'amd rdna-1': 128 };
+const COPY_MB = 16;
+
 interface Frame {
   width: number;
   height: number;
@@ -66,6 +75,7 @@ export class Upscaler {
   readonly passNames: string[];
   private readonly sampler: GPUSampler;
   private readonly queries?: { set: GPUQuerySet; resolve: GPUBuffer; read: GPUBuffer };
+  private readonly busywork?: { copies: number; source: GPUBuffer; target: GPUBuffer };
   private frame?: Frame;
 
   /** Compile the shaders, all at once and off the main thread, since the driver may need seconds. */
@@ -112,6 +122,11 @@ export class Upscaler {
     const { device } = gpu;
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     this.passNames = ['Chuẩn bị', ...steps.map((step) => step.name)];
+    const copies = (KEEP_MEMORY_BUSY_MB[gpu.name] ?? 0) / COPY_MB;
+    if (copies) {
+      const buffer = (usage: number) => device.createBuffer({ size: COPY_MB << 20, usage });
+      this.busywork = { copies, source: buffer(GPUBufferUsage.COPY_SRC), target: buffer(GPUBufferUsage.COPY_DST) };
+    }
     if (gpu.hasTimestamps) {
       const count = this.passNames.length * 2;
       this.queries = {
@@ -181,6 +196,10 @@ export class Upscaler {
     pass.end();
     if (runModel) this.encodeModel(encoder, timed);
     if (timed) this.resolveQueries(encoder);
+    if (runModel && this.busywork) {
+      const { copies, source: from, target: to } = this.busywork;
+      for (let i = 0; i < copies; i++) encoder.copyBufferToBuffer(from, 0, to, 0, from.size);
+    }
     device.queue.submit([encoder.finish()]);
   }
 
@@ -291,6 +310,8 @@ export class Upscaler {
   destroy(): void {
     this.release();
     for (const buffer of this.steps.flatMap((step) => step.weights)) buffer.destroy();
+    this.busywork?.source.destroy();
+    this.busywork?.target.destroy();
     this.queries?.set.destroy();
     this.queries?.resolve.destroy();
     this.queries?.read.destroy();
