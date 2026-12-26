@@ -4,3 +4,4 @@ dist
 .github
 docs
 k8s
+data
