@@ -125,7 +125,7 @@ def main() -> None:
                 values = [next(r[metric] for r in rows if (r["clip"], r["crf"], r["model"]) == (c, crf, name)) for c in clips]
                 print(f"{name:14}{label(crf):8}" + "".join(f"{v:>+11.{digits}f}" for v in [*values, np.mean(values)]))
     if args.out:
-        args.out.write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
+        args.out.write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

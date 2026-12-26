@@ -54,3 +54,14 @@ export function macsPerPixel({ layers, head }: Model): number {
   );
   return convs + (head ? 75 * head.outChannels + 9 * head.inChannels + head.inChannels * head.outChannels : 0);
 }
+
+/** Which model the demo runs. Changing `live` rolls out or rolls back a model; CI checks it first. */
+export interface Registry {
+  live: string;
+}
+
+export async function loadRegistry(baseUrl: string): Promise<Registry> {
+  const response = await fetch(`${baseUrl}/registry.json`, { cache: 'no-cache' });
+  if (!response.ok) throw new Error('Không tải được danh sách model');
+  return response.json();
+}

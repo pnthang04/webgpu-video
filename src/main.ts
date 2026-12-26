@@ -1,5 +1,5 @@
 import { Controller } from './controller';
-import { loadModel } from './engine/model';
+import { loadModel, loadRegistry } from './engine/model';
 import { openGpu, Upscaler } from './engine/upscaler';
 import { DEFAULT } from './labels';
 import { type FrameEvent, openPlayer, type Player } from './player';
@@ -23,7 +23,8 @@ function say(text: string, isError = false): void {
 
 async function start(): Promise<void> {
   const gpu = await openGpu();
-  const model = await loadModel('./models/spanv2-x4');
+  const { live } = await loadRegistry('./models');
+  const model = await loadModel(`./models/${live}`);
   const format = navigator.gpu.getPreferredCanvasFormat();
   const context = canvas.getContext('webgpu')!;
   context.configure({ device: gpu.device, format, alphaMode: 'opaque' });

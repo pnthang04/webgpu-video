@@ -134,7 +134,7 @@ def build_engine_files(state: dict[str, np.ndarray], name: str) -> None:
     manifest = {"name": "SPANV2 x4", "scale": SCALE, "layers": layers, "head": head}
     models = ROOT / "public" / "models"
     (models / f"{name}.bin").write_bytes(blob)
-    (models / f"{name}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (models / f"{name}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def main() -> None:
@@ -151,7 +151,7 @@ def main() -> None:
     fixture = {"width": width, "height": height, "margin": 1}
     fixture["input"] = [round(float(v), 7) for v in x[0].transpose(1, 2, 0).ravel()]  # [y][x][color]
     fixture["output"] = [round(float(v), 6) for v in y[0].transpose(1, 2, 0).ravel()]
-    (ROOT / "tests" / "fixtures" / f"{name}.json").write_text(json.dumps(fixture) + "\n", encoding="utf-8")
+    (ROOT / "tests" / "fixtures" / f"{name}.json").write_text(json.dumps(fixture) + "\n", encoding="utf-8", newline="\n")
     print(f"{name}: {sum(v.size for v in state.values())} parameters, output {y.shape}")
 
 

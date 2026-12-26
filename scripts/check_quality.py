@@ -1,64 +1,88 @@
-"""Quality gate: the model must beat bicubic upscaling on real video frames.
+"""Quality gate for the model registry, run by CI and before changing which model is live.
 
-    uv run --with onnxruntime --with numpy --with pillow --with opencv-python-headless scripts/check_quality.py
+    uv run --no-project --python 3.12 --with av --with onnxruntime --with numpy --with pillow \
+        --with opencv-python-headless scripts/check_quality.py
 
-Each frame is shrunk three times, enlarged again both ways, and compared with the original.
+It fails when a model file differs from the registry, when the live model does not beat bicubic by
+the required margin on clean AND on compressed video, or when another registered model is better.
+Only the sample clip in the repository is used, so this catches mistakes; it is not the benchmark.
+evaluate.py is, and needs the larger clips from fetch_clips.py.
 """
 
+import hashlib
 import json
 import sys
 from pathlib import Path
 
-import cv2
+import av
 import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
+from evaluate import BORDER, LUMA, compress, psnr, upscale
+
 ROOT = Path(__file__).resolve().parent.parent
+MODELS = ROOT / "public" / "models"
 CLIP = ROOT / "public" / "samples" / "big-buck-bunny-360p.mp4"
-SCALE = 3
-FRAMES = 20
-MIN_GAIN_DB = 0.2
+RUN = 24
+"""Consecutive frames, because the encoder needs real motion."""
+SCORED = range(3, RUN, 5)
+CONDITIONS = {"clean": None, "crf23": 23}
 
 
-def psnr(a: np.ndarray, b: np.ndarray) -> float:
-    border = SCALE  # Edge pixels depend on padding, so they are left out, as is usual for this metric.
-    diff = (a - b)[border:-border, border:-border]
-    return float(-10 * np.log10(np.mean(diff**2)))
+def read_frames() -> list[Image.Image]:
+    with av.open(CLIP) as video:
+        frames = [frame.to_image() for _, frame in zip(range(120 + RUN), video.decode(video=0))]
+    return frames[-RUN:]
+
+
+def gains(name: str, scale: int, frames: list[Image.Image]) -> dict[str, float]:
+    session = ort.InferenceSession(str(MODELS / f"{name}.onnx"), providers=["CPUExecutionProvider"])
+    unit = scale * 2  # H.264 needs even sizes.
+    width, height = (side // unit * unit for side in frames[0].size)
+    originals = [frame.crop((0, 0, width, height)) for frame in frames]
+    small = [np.asarray(o.resize((width // scale, height // scale), Image.BICUBIC)) for o in originals]
+    result = {}
+    for condition, crf in CONDITIONS.items():
+        inputs = small if crf is None else compress(small, crf)
+        gain = []
+        for index in SCORED:
+            inside = (slice(BORDER, -BORDER),) * 2
+            target = (np.asarray(originals[index], np.float32) / 255 @ LUMA)[inside]
+            plain = Image.fromarray(inputs[index]).resize((width, height), Image.BICUBIC)
+            plain = (np.asarray(plain, np.float32) / 255 @ LUMA)[inside]
+            gain.append(psnr(target, upscale(session, inputs[index])[inside]) - psnr(target, plain))
+        result[condition] = round(float(np.mean(gain)), 3)
+    return result
 
 
 def main() -> int:
-    model = ort.InferenceSession(str(ROOT / "public/models/espcn-x3.onnx"), providers=["CPUExecutionProvider"])
-    clip = cv2.VideoCapture(str(CLIP))
-    total = int(clip.get(cv2.CAP_PROP_FRAME_COUNT))
-    bicubic, network = [], []
-    for index in np.linspace(0, total - 1, FRAMES).astype(int):
-        clip.set(cv2.CAP_PROP_POS_FRAMES, int(index))
-        ok, frame = clip.read()
-        if not ok:
-            raise RuntimeError(f"Cannot read frame {index}")
-        luma = np.asarray(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)).convert("YCbCr"))[..., 0]
-        height, width = (side // SCALE * SCALE for side in luma.shape)
-        original = luma[:height, :width]
-        small = Image.fromarray(original).resize((width // SCALE, height // SCALE), Image.BICUBIC)
-        target = original.astype(np.float32) / 255
-        enlarged = np.asarray(small.resize((width, height), Image.BICUBIC), dtype=np.float32) / 255
-        x = np.asarray(small, dtype=np.float32)[None, None] / 255
-        y = np.clip(model.run(None, {model.get_inputs()[0].name: x})[0][0, 0], 0, 1)
-        bicubic.append(psnr(target, enlarged))
-        network.append(psnr(target, y))
+    registry = json.loads((MODELS / "registry.json").read_text(encoding="utf-8"))
+    live, problems = registry["live"], []
+    for name, entry in registry["models"].items():
+        for file, expected in entry["sha256"].items():
+            if hashlib.sha256((MODELS / file).read_bytes()).hexdigest() != expected:
+                problems.append(f"{file} is not the registered version")
+    if live not in registry["models"]:
+        problems.append(f"live model {live} is not registered")
+    if problems:
+        print("\n".join(problems))
+        return 1
 
-    gain = float(np.mean(network) - np.mean(bicubic))
-    report = {
-        "frames": FRAMES,
-        "bicubicPsnr": round(float(np.mean(bicubic)), 2),
-        "modelPsnr": round(float(np.mean(network)), 2),
-        "gainDb": round(gain, 2),
-        "worstFrameGainDb": round(float(np.min(np.subtract(network, bicubic))), 2),
-        "requiredGainDb": MIN_GAIN_DB,
-    }
-    print(json.dumps(report, indent=2))
-    return 0 if gain >= MIN_GAIN_DB else 1
+    frames = read_frames()
+    measured = {name: gains(name, entry["scale"], frames) for name, entry in registry["models"].items()}
+    print("| Model | " + " | ".join(f"{c}, dB over bicubic" for c in CONDITIONS) + " |")
+    print("|---|" + "---:|" * len(CONDITIONS))
+    for name, gain in measured.items():
+        print(f"| {name}{' (live)' if name == live else ''} | " + " | ".join(f"{g:+.3f}" for g in gain.values()) + " |")
+    for condition, required in registry["requiredGainDb"].items():
+        if not measured[live][condition] >= required:  # Written so that NaN fails too.
+            problems.append(f"{live} gains {measured[live][condition]} dB on {condition}, but {required} is required")
+        for name, gain in measured.items():
+            if gain[condition] > measured[live][condition]:
+                problems.append(f"{name} is better than the live model on {condition}")
+    print("\n" + ("\n".join(problems) or "Passed."))
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":

@@ -1,0 +1,31 @@
+{
+  "live": "spanv2-x4",
+  "requiredGainDb": {
+    "clean": 0.3,
+    "crf23": 0.05
+  },
+  "models": {
+    "espcn-x3": {
+      "title": "ESPCN x3 (2016)",
+      "scale": 3,
+      "license": "Apache-2.0",
+      "source": "https://github.com/onnx/models",
+      "sha256": {
+        "espcn-x3.bin": "ecc787a44866c5081fad355fcfc93f18cf566587306fb667a2ccab152393e786",
+        "espcn-x3.json": "ac4e568cdd7e260d36cd1698cf537ef1704b9617025a0b286cb893716aeadf74",
+        "espcn-x3.onnx": "93ad66d1902322effdcde8b3848f32b205eb5fb59d0513f28b77590f3a64c966"
+      }
+    },
+    "spanv2-x4": {
+      "title": "SPANV2 x4 (2026)",
+      "scale": 4,
+      "license": "MIT",
+      "source": "https://github.com/Amazingren/NTIRE2026_ESR",
+      "sha256": {
+        "spanv2-x4.bin": "59b6426b9a00ea3fa5854a2fa1ed84d200363b7273eb160a8a0a129afad57dfe",
+        "spanv2-x4.json": "c4888815bb2fa0e47c4a95e6f1f2a4e01a66f69f48827ee9f687182a28f368bc",
+        "spanv2-x4.onnx": "2e380dc15c3cb6ccc1f2c4b761f2b5f8e98e49940d0928a606a204fda5547ded"
+      }
+    }
+  }
+}

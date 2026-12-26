@@ -39,7 +39,7 @@ def main() -> None:
     models = ROOT / "public" / "models"
     (models / "espcn-x3.bin").write_bytes(blob)
     manifest = {"name": "ESPCN x3", "scale": 3, "layers": layers}
-    (models / "espcn-x3.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (models / "espcn-x3.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     # Odd, non-square size so padding and row/column mix-ups are caught.
     height, width = 11, 14
@@ -52,7 +52,7 @@ def main() -> None:
         "input": [round(float(v), 7) for v in x.ravel()],
         "output": [round(float(v), 7) for v in y.ravel()],
     }
-    (ROOT / "tests" / "fixtures" / "espcn-x3.json").write_text(json.dumps(fixture) + "\n", encoding="utf-8")
+    (ROOT / "tests" / "fixtures" / "espcn-x3.json").write_text(json.dumps(fixture) + "\n", encoding="utf-8", newline="\n")
     print("layers:", layers, "\nbytes:", len(blob), "output:", y.shape)
 
 
