@@ -6,6 +6,7 @@ import { shareBuffers } from '../src/engine/upscaler';
 import { fromHalf, groupsOf4, packBias, packWeights, toHalf } from '../src/engine/weights';
 import espcnFixture from './fixtures/espcn-x3.json';
 import spanFixture from './fixtures/spanv2-x4.json';
+import spanHFixture from './fixtures/spanv2h-x4.json';
 
 const file = (name: string) => readFileSync(new URL(`../public/models/${name}`, import.meta.url));
 const load = (name: string): Model => {
@@ -20,6 +21,7 @@ describe('CPU reference', () => {
   it.each([
     ['ESPCN', model, { ...espcnFixture, margin: 0 }],
     ['SPANV2', span, spanFixture],
+    ['SPANV2-H', load('spanv2h-x4'), spanHFixture],
   ])('matches ONNX Runtime on %s', (_, { scale, head, ...rest }, { width, height, margin, input, output }) => {
     const colors = head ? 3 : 1;
     const features = featuresOnCpu({ scale, head, ...rest }, Float32Array.from(input), width, height);

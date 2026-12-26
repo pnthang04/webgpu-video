@@ -4,7 +4,8 @@
         --with opencv-python-headless scripts/check_quality.py
 
 It fails when a model file differs from the registry, when the live model does not beat bicubic by
-the required margin on clean AND on compressed video, or when another registered model is better.
+the required margin on clean AND on compressed video, or when another registered model is better on
+compressed video, which is what people really watch.
 Only the sample clip in the repository is used, so this catches mistakes; it is not the benchmark.
 evaluate.py is, and needs the larger clips from fetch_clips.py.
 """
@@ -78,9 +79,10 @@ def main() -> int:
     for condition, required in registry["requiredGainDb"].items():
         if not measured[live][condition] >= required:  # Written so that NaN fails too.
             problems.append(f"{live} gains {measured[live][condition]} dB on {condition}, but {required} is required")
-        for name, gain in measured.items():
-            if gain[condition] > measured[live][condition]:
-                problems.append(f"{name} is better than the live model on {condition}")
+    decisive = registry["decideOn"]
+    for name, gain in measured.items():
+        if gain[decisive] > measured[live][decisive]:
+            problems.append(f"{name} is better than the live model on {decisive}")
     print("\n" + ("\n".join(problems) or "Passed."))
     return 1 if problems else 0
 

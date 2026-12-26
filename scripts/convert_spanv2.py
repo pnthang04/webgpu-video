@@ -1,6 +1,6 @@
 """Convert the SPANV2 checkpoint to ONNX and to the flat weight file the WebGPU engine reads.
 
-    uv run --no-project --with onnx --with onnxruntime --with numpy scripts/convert_spanv2.py [file.pth name]
+    uv run --no-project --with onnx --with onnxruntime --with numpy scripts/convert_spanv2.py
 
 The ONNX file keeps the published structure and is the reference. For the engine, neighbouring linear
 steps are merged, which changes no result but saves passes over memory:
@@ -14,7 +14,6 @@ steps are merged, which changes no result but saves passes over memory:
 import collections
 import json
 import pickle
-import sys
 import zipfile
 from pathlib import Path
 
@@ -24,6 +23,11 @@ import onnxruntime as ort
 from onnx import TensorProto, helper, numpy_helper
 
 ROOT = Path(__file__).resolve().parent.parent
+MODELS = {
+    # name: (checkpoint, title)
+    "spanv2-x4": ("scripts/spanv2-x4.pth", "SPANV2 x4"),
+    "spanv2h-x4": ("scripts/spanv2h-x4.pth", "SPANV2-H x4"),  # Made by finetune_spanv2.py.
+}
 SCALE = 4
 BLOCKS = 5
 
@@ -92,7 +96,7 @@ def joined_channels(state: dict[str, np.ndarray]) -> int:
     return state["depthwise_conv.weight"].shape[0]
 
 
-def build_engine_files(state: dict[str, np.ndarray], name: str) -> None:
+def build_engine_files(state: dict[str, np.ndarray], name: str, title: str) -> None:
     layers, blob = [], bytearray()
 
     def store(value: np.ndarray) -> int:
@@ -131,18 +135,17 @@ def build_engine_files(state: dict[str, np.ndarray], name: str) -> None:
         "depthWeightOffset": store(depth[split:]),  # [in][3][3]
         "pointWeightOffset": store(point[:, split:]),  # [out][in]
     }
-    manifest = {"name": "SPANV2 x4", "scale": SCALE, "layers": layers, "head": head}
+    manifest = {"name": title, "scale": SCALE, "layers": layers, "head": head}
     models = ROOT / "public" / "models"
     (models / f"{name}.bin").write_bytes(blob)
     (models / f"{name}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
-def main() -> None:
-    source, name = (sys.argv[1:] + ["scripts/spanv2-x4.pth", "spanv2-x4"][len(sys.argv) - 1 :])[:2]
+def convert(name: str, source: str, title: str) -> None:
     state = read_checkpoint(ROOT / source)
     path = ROOT / "public" / "models" / f"{name}.onnx"
     build_onnx(state, path)
-    build_engine_files(state, name)
+    build_engine_files(state, name, title)
 
     # Odd, non-square size so padding and row/column mix-ups are caught.
     height, width = 13, 18
@@ -156,4 +159,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    for name, (source, title) in MODELS.items():
+        convert(name, source, title)

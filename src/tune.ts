@@ -39,7 +39,7 @@ async function checkShaders(): Promise<string> {
   let gpuError = '';
   gpu.device.addEventListener('uncapturederror', (event) => (gpuError ||= event.error.message));
   const rows = [];
-  for (const name of ['espcn-x3', 'spanv2-x4']) {
+  for (const name of ['espcn-x3', 'spanv2-x4', 'spanv2h-x4']) {
     const model = await loadModel(`./models/${name}`);
     for (const [label, kernel] of Object.entries({ 'Bản đơn giản': NAIVE, ...SHIPPED })) {
       if (kernel.naive && model.head) continue; // Only written for plain convolutions.

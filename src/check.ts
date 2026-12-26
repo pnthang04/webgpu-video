@@ -1,12 +1,21 @@
 import espcnFixture from '../tests/fixtures/espcn-x3.json';
 import spanFixture from '../tests/fixtures/spanv2-x4.json';
+import spanHFixture from '../tests/fixtures/spanv2h-x4.json';
 import { maxDifference, pixelShuffle } from './engine/cpu';
 import { inputChannels, type Model } from './engine/model';
 import type { Upscaler } from './engine/upscaler';
 import { groupsOf4 } from './engine/weights';
 
 /** A small random image and what ONNX Runtime makes of it on the CPU. */
-export const fixtureFor = (model: Model) => (model.head ? spanFixture : { ...espcnFixture, margin: 0 });
+export function fixtureFor(model: Model) {
+  const fixture = {
+    'ESPCN x3': { ...espcnFixture, margin: 0 },
+    'SPANV2 x4': spanFixture,
+    'SPANV2-H x4': spanHFixture,
+  }[model.name];
+  if (!fixture) throw new Error(`No reference output for ${model.name}`);
+  return fixture;
+}
 
 /** Compare an enlarged image, stored as [y][x][color], with ONNX Runtime. */
 export function errorOf(image: ArrayLike<number>, model: Model): number {

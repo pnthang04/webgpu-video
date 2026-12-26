@@ -4,7 +4,7 @@
 # webgpu-video
 
 **Upscale and sharpen video while it plays, on the viewer's own GPU.**<br>
-Hand-written shaders, 4 times faster than ONNX Runtime Web on a mid-range laptop GPU.
+The SPANV2 model (2026) in hand-written shaders: 360p to 1440p at 30 fps, 3× faster than ONNX Runtime Web.
 
 [![CI](https://github.com/pnthang04/webgpu-video/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pnthang04/webgpu-video/actions/workflows/ci.yml)
 ![WebGPU](https://img.shields.io/badge/WebGPU-WGSL-005a9c?logo=webgpu&logoColor=white)
@@ -17,38 +17,75 @@ Hand-written shaders, 4 times faster than ONNX Runtime Web on a mid-range laptop
 
 [**Live demo**](https://pnthang04.github.io/webgpu-video/) · [Benchmark your machine](https://pnthang04.github.io/webgpu-video/bench.html) · [Tiếng Việt](README.md)
 
-<img src="docs/images/demo.webp" width="760" alt="Original video left of the divider, sharpened video right of it, GPU time per step below">
+<img src="docs/images/demo.webp" width="760" alt="Left of the line is the original video, right of it the sharpened one, with the GPU time of every step below">
 </div>
 
 ## Results
 
-Upscaling 640×360 to 1920×1080 with the same model, on Chrome 160 and Windows 11:
+### Speed
+
+SPANV2 upscaling 640×360 to 2560×1440. 30 fps leaves 33 ms per frame.
 
 | Runner | RX 5500M (discrete) | Radeon Vega (integrated) | Largest error |
 |---|---:|---:|---:|
-| ONNX Runtime Web, WebGPU | 81.7 ms | 146.7 ms | 0.0000009 |
-| **This project, 32-bit** | **20.3 ms** | **119.1 ms** | 0.0000007 |
-| This project, 16-bit | 31.1 ms | 128.1 ms | 0.005 |
-| **Speedup over ONNX Runtime** | **4.0×** | **1.2×** | |
+| ONNX Runtime Web, default | 102.7 ms | 313.2 ms | 0.000007 |
+| ONNX Runtime Web, fastest setup | 92.9 ms | 264.9 ms | 0.000007 |
+| One pixel at a time | 62.5 ms | 104.9 ms | 0.000007 |
+| Two pixels at a time | 34.1 ms | 115.9 ms | 0.000007 |
+| + data stored by channel | **28.2 ms** | 115.2 ms | 0.000007 |
+| + 16-bit storage (used by the demo) | **29.7 ms** | **92.2 ms** | 0.01 |
+| **Demo vs. fastest ONNX Runtime** | **3.1×** | **2.9×** | |
 
-<sub>Median of 40 runs after a 1 second GPU warm-up. ONNX Runtime uses its default settings, and input and output stay on the GPU for every runner. Error is against ONNX Runtime on the CPU, for brightness from 0 to 1. Raw data: [docs/benchmarks](docs/benchmarks).</sub>
+<sub>Median of 40 runs after a 1 second GPU warm-up, Chrome 160, Windows 11. The fastest ONNX Runtime setup fixes the image size and turns on graph capture. Input and output stay on the GPU for every runner. Error is against ONNX Runtime on the CPU with random noise as input, for values from 0 to 1; on real video the 16-bit version has the same PSNR. Raw data: [docs/benchmarks](docs/benchmarks).</sub>
 
-On the RX 5500M the sample clip plays at its full 30 fps with no dropped frames. The integrated GPU is too slow at this size, so pick a smaller working size there.
+On the RX 5500M the demo held 30 fps for 70 seconds, losing 8 of about 2,100 frames. That is close to the limit, so 480p video is still too much. The Radeon Vega is not fast enough, so the page shows the original there and the video stays smooth.
+
+### Quality
+
+Gain over a plain resize (bicubic) in brightness PSNR, averaged over 5 clips: animation, dark scene, fine detail, face, text. A higher CRF means stronger compression.
+
+| Model | Uncompressed | CRF 18 | CRF 23 | CRF 28 | Worst clip at CRF 23 |
+|---|---:|---:|---:|---:|---:|
+| ESPCN ×3 (2016) | +0.08 dB | +0.04 dB | −0.04 dB | −0.10 dB | −0.81 dB |
+| SPANV2 ×4 (2026) | **+1.97 dB** | +0.77 dB | +0.43 dB | +0.18 dB | −0.07 dB |
+| **SPANV2-H ×4** (used by the demo) | +1.37 dB | **+1.04 dB** | **+0.85 dB** | **+0.62 dB** | **+0.41 dB** |
+
+The published model was trained on clean images, so it sharpens compression damage too. SPANV2-H was fine-tuned in this project: 50 minutes on a CPU, with 72 real camera clips compressed with H.264 at several levels. None of the films in the test were used for training.
+
+<img src="docs/images/quality.webp" width="860" alt="Four columns at CRF 23: bicubic, SPANV2, SPANV2-H and the original">
+
+**The trade-off:** SPANV2-H is cleaner but looks slightly softer than SPANV2, and is worse on uncompressed video. The text clip lifts the average: without it, the gain at CRF 23 is +0.67 dB, against +0.18 dB for SPANV2. Every clip, with SSIM: [quality.json](docs/benchmarks/quality.json).
+
+## The most useful finding
+
+**The model became 2.7 times slower as soon as real video played.** On its own it takes 27 ms, but with video it took 72 ms and the demo fell to 12 fps. It took four hypotheses to get there: the driver lowers the memory clock from 988 to 198 MHz because it does not look busy enough, while the GPU core keeps running at full speed. Copying an extra 128 MB inside video memory after every frame sounds wasteful, yet it took the demo **from 12 to 30 fps**.
+
+| Video decoded by | No extra copy | Extra 128 MB copy |
+|---|---:|---:|
+| GPU | slow 100% of the time | 2% |
+| CPU | 26% | 0% |
+
+<sub>Mean of 6 rounds in random order on an RX 5500M. The numbers are the share of time in which the model was slow.</sub>
+
+The full story, with the wrong hypotheses and what did not help (Winograd, 16-bit math, loop unrolling and more), is in the [experiment log](docs/EXPERIMENTS.md) (Vietnamese).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    V["Video frame"] -->|no CPU copy| P["Shrink<br/>extract brightness"]
-    P --> C["4 convolutions<br/>hand-written shaders"]
-    C --> D["Shuffle pixels ×3<br/>add color back"]
-    D --> S["Screen"]
+    F["MP4 file"] -->|decoded on the CPU| V["Frame"]
+    V --> P["Prepare<br/>input"]
+    P --> C["15 convolutions<br/>+ attention"]
+    C --> H["Last layer<br/>upscale ×4"]
+    H --> S["Screen"]
+    T["Controller"] -.->|on, off| C
+    C -.->|measured time| T
 ```
 
-1. **Frames stay on the GPU.** Video goes from the decoder to the shaders to the screen.
-2. **Four channels at a time.** Weights are rearranged into 4×4 matrices in the order the shader reads them. On a 96×54 image this is about 16 times faster than a direct loop.
-3. **The fastest version wins.** The page tries the 16-bit and 32-bit shaders and uses the quicker one. 16-bit moves less data, yet was slower on both GPUs measured, so guessing does not work.
-4. **No frame backlog.** When the GPU falls behind, new frames are dropped rather than queued.
+1. **Merged steps.** The convolution, addition and multiplication of each attention block share one shader, which saves trips to memory. The last three layers are merged as well.
+2. **Two pixels at a time.** Neighbors share most of their input and all of their weights.
+3. **Careful rollout.** Like a new version on a server: time one frame, run hidden for 1.5 seconds, and only show the result if the GPU keeps up. When frames get lost it goes back to the original and waits longer before each new try. A missing measurement never turns the model on.
+4. **No backlog.** When the GPU falls behind, new frames are dropped instead of queued.
 
 ## Run it
 
@@ -59,26 +96,30 @@ npm install
 npm run dev -- --port 5199
 ```
 
-| Command | Purpose |
+| Command | What it does |
 |---|---|
-| `npm test` | Compare the reference with ONNX Runtime and check the weight layout |
-| `npm run build` | Type-check and bundle into `dist/` |
-| `node scripts/bench.mjs --gpu high` | Benchmark the discrete GPU while `npm run dev` is running |
+| `npm test` | Compares the reference with ONNX Runtime and tests the controller |
+| `npm run build` | Type-checks and bundles into `dist/` |
+| `node scripts/bench.mjs --gpu high` | Benchmarks the discrete GPU while `npm run dev` is running |
+| `node scripts/bench.mjs --gpu software --url "http://127.0.0.1:5199/tune.html#check"` | Checks every shader, no GPU needed |
 
 > [!TIP]
-> On laptops with two GPUs, Chrome usually uses the integrated one. To use the discrete one: Windows Settings → System → Display → Graphics → Chrome → High performance.
+> On laptops with two GPUs, Chrome usually picks the integrated one. To change it: Windows Settings → System → Display → Graphics → Chrome → High performance.
 
 ## CI/CD
 
-Every push runs three jobs in parallel. The demo is published only when all three pass.
+Every push runs four jobs in parallel. The demo is published only when all of them pass.
 
-| Job | Fails when |
+| Job | Blocks when |
 |---|---|
-| **Test and build** | A computed result or a type is wrong |
-| **Model quality** | Weights differ from the original file, or the model beats bicubic by less than 0.2 dB |
-| **Kubernetes** | A version update drops even one request |
+| **Test and build** | Types, the controller or the weight packing are wrong |
+| **Shaders** | Any shader differs from ONNX Runtime, on a software GPU |
+| **Model quality** | A checksum does not match the registry, the live model does not beat bicubic by enough, or another model is better |
+| **Kubernetes** | An update drops even one request |
 
-The demo is a static site and does not need Kubernetes. [`k8s/`](k8s) is here as practice: health checks, autoscaling, updates without downtime, and a container without root. Run it locally with [kind](https://kind.sigs.k8s.io):
+[`registry.json`](public/models/registry.json) names the live model. Rolling out or rolling back is a one-line change to `live`.
+
+The demo is a static site and does not need Kubernetes. [`k8s/`](k8s) is here for practice: health checks, autoscaling, updates without downtime, and a container that runs as a normal user. Try it with [kind](https://kind.sigs.k8s.io):
 
 ```sh
 docker build -t webgpu-video:local .
@@ -87,19 +128,25 @@ kubectl apply -k k8s
 kubectl port-forward service/webgpu-video 8080:80
 ```
 
-## Limitations
+## Layout
 
-- **The visual gain is small.** The current model beats bicubic by only 0.24 dB PSNR on 20 frames of the sample clip. It is tiny and easy to verify, which suits building the engine first.
-- Measured on one laptop with two AMD GPUs. There are no numbers yet for NVIDIA, Intel, Apple or phones.
-- CI has no GPU, so the shaders are checked by the benchmark page, not automatically.
+```text
+src/engine/     shaders, weight packing, GPU pipeline, CPU reference
+src/            demo, controller, player, benchmark page
+scripts/        model conversion, scoring, fine-tuning, benchmarks
+public/models/  models and their registry
+docs/           plan, experiment log, raw data
+tests/          tests
+k8s/            Kubernetes configuration
+```
 
-## Next
+## Limits
 
-- [ ] Run a model with a clearer visual gain and still hold 30 fps
-- [ ] Skip image areas that did not change between frames
-- [ ] Try convolutions with fewer multiplications (Winograd)
-- [ ] Check the shaders automatically in CI
+- Measured on one laptop with two AMD GPUs. No numbers yet for NVIDIA, Intel, Apple or phones.
+- The memory workaround is only active on AMD RDNA 1, the one family measured. Other GPUs may have the same problem without anyone knowing.
+- The demo plays without sound.
+- Useful for 480p and below. Video that is already sharp is better left alone.
 
 ## License
 
-The code is under [MIT](LICENSE). The model, sample clip and libraries have their own licenses: [THIRD_PARTY.md](THIRD_PARTY.md).
+The code is under the [MIT license](LICENSE). Models, clip and libraries have their own: [THIRD_PARTY.md](THIRD_PARTY.md).

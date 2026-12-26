@@ -18,9 +18,9 @@ SPANV2 ở 640×360 cần khoảng 32 tỷ phép nhân cộng, tức 64 tỷ ph�
 
 | Thay đổi, 640×360 | Trước | Sau | Vì sao |
 |---|---:|---:|---|
-| Tính 2 điểm ảnh mỗi lượt thay vì 1 | 62,1 ms | 33,8 ms | Hai điểm cạnh nhau dùng chung phần lớn dữ liệu đầu vào và cùng bộ trọng số |
-| Xếp dữ liệu theo kênh | 33,8 ms | 28,5 ms | Các điểm cạnh nhau của một nhóm kênh nằm liền nhau trong bộ nhớ |
-| Lưu 16-bit, tính 32-bit | 28,5 ms | 28,7 ms | Không giúp trên RX 5500M, nhưng trên Radeon Vega giảm từ 115,4 xuống 92,3 ms |
+| Tính 2 điểm ảnh mỗi lượt thay vì 1 | 62,5 ms | 34,1 ms | Hai điểm cạnh nhau dùng chung phần lớn dữ liệu đầu vào và cùng bộ trọng số |
+| Xếp dữ liệu theo kênh | 34,1 ms | 28,2 ms | Các điểm cạnh nhau của một nhóm kênh nằm liền nhau trong bộ nhớ |
+| Lưu 16-bit, tính 32-bit | 28,2 ms | 29,7 ms | Không giúp trên RX 5500M, nhưng trên Radeon Vega giảm từ 115,2 xuống 92,2 ms |
 | Giữ bộ nhớ GPU luôn bận, khi phát video | 72 ms | 27,5 ms | Xem mục dưới |
 
 Ngoài ra, các lớp không dùng cùng lúc chia nhau 4 vùng nhớ thay vì 16, và shader giống nhau chỉ biên dịch một lần.
@@ -87,6 +87,25 @@ Chạy lại: `node scripts/bench.mjs --url "http://127.0.0.1:5199/playback-test
 | 4 điểm ảnh mỗi lượt | 25,3 ms | 2 điểm là tốt nhất trên RX 5500M |
 
 Bước attention tốn thêm khoảng 0,8 ms so với tích chập thường. Bỏ phép đọc `skip` không nhanh hơn, còn bỏ phép nhân ma trận thì gần hết phần chênh. Vậy phần tốn là phép tính, không phải bộ nhớ. Viết lại phép nhân đó theo cách khác không cải thiện gì.
+
+## Tinh chỉnh cho video nén
+
+Model gốc chỉ được huấn luyện trên ảnh sạch. Lấy trọng số có sẵn, học thêm 8.300 bước trên 72 đoạn video REDS, mỗi đoạn có bản sạch và bản nén ở CRF 18, 21, 24, 27, 30. Tám đoạn khác dùng để chọn bản tốt nhất. Mức thay đổi trên tám đoạn đó, so với model gốc:
+
+| Thời gian | Sạch | CRF 18 | CRF 21 | CRF 24 | CRF 27 | CRF 30 |
+|---|---:|---:|---:|---:|---:|---:|
+| 5 phút | −0,43 | +0,28 | +0,30 | +0,28 | +0,23 | +0,18 |
+| 25 phút | −0,29 | +0,27 | +0,32 | +0,33 | +0,29 | +0,24 |
+| 50 phút | −0,24 | +0,28 | +0,33 | +0,34 | +0,30 | +0,25 |
+
+- Phần lớn lợi ích đến trong 5 phút đầu. Sau đó chủ yếu là lấy lại chất lượng trên ảnh sạch.
+- Dự định chạy 120 phút nhưng máy thiếu RAM nên dừng ở phút 50. Lúc đó đường cong đã gần phẳng.
+- Mình có xem điểm trên 5 clip thử một lần ở phút thứ 5 để biết hướng này có đúng không. Bản cuối được chọn chỉ dựa trên tám đoạn REDS.
+- PSNR thưởng cho ảnh mềm và an toàn. Nhìn bằng mắt, bản tinh chỉnh sạch hơn nhưng kém sắc hơn bản gốc một chút.
+
+## So với ONNX Runtime có công bằng không?
+
+Lúc đầu mình chỉ so với cấu hình mặc định và được 3,6 lần. Thử thêm các tùy chọn của nó: bố cục NCHW chậm hơn (185 ms), còn cố định kích thước ảnh và bật graph capture thì nhanh hơn (88-95 ms). README dùng cấu hình nhanh nhất này làm mốc, nên con số là 3,1 lần.
 
 ## Tự bật và tự lùi
 

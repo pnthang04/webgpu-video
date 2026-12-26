@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-26T18:53:02.917Z",
+  "date": "2026-12-26T20:02:39.493Z",
   "gpu": "amd gcn-5",
   "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
   "reports": [
@@ -11,83 +11,46 @@
       ],
       "results": [
         {
-          "label": "ONNX Runtime Web",
-          "medianMs": 335.19999999925494,
-          "p95Ms": 342.30000000074506,
-          "runs": 20,
+          "label": "ONNX Runtime Web, mặc định",
+          "medianMs": 313.19999999925494,
+          "p95Ms": 316.8999999985099,
+          "runs": 23,
+          "maxError": 0.0000069865597486507
+        },
+        {
+          "label": "ONNX Runtime Web, đã tối ưu",
+          "medianMs": 264.9000000022352,
+          "p95Ms": 272.6000000014901,
+          "runs": 27,
           "maxError": 0.0000069865597486507
         },
         {
           "label": "Từng điểm ảnh",
-          "medianMs": 105.80000000074506,
-          "p95Ms": 108.70000000298023,
+          "medianMs": 104.89999999850988,
+          "p95Ms": 105.89999999850988,
           "runs": 40,
           "maxError": 0.000006777412414504802
         },
         {
           "label": "Hai điểm ảnh",
-          "medianMs": 116,
-          "p95Ms": 117.09999999776483,
+          "medianMs": 115.90000000223517,
+          "p95Ms": 116.69999999925494,
           "runs": 40,
           "maxError": 0.000006777412414504802
         },
         {
           "label": "Hai điểm ảnh, xếp theo kênh",
-          "medianMs": 115.39999999850988,
+          "medianMs": 115.19999999925494,
           "p95Ms": 116,
           "runs": 40,
           "maxError": 0.000006777412414504802
         },
         {
           "label": "Hai điểm ảnh, xếp theo kênh, lưu 16-bit",
-          "medianMs": 92.29999999701977,
-          "p95Ms": 93.39999999850988,
+          "medianMs": 92.19999999925494,
+          "p95Ms": 93,
           "runs": 40,
           "maxError": 0.009829156250000026
-        }
-      ]
-    },
-    {
-      "model": "ESPCN x3",
-      "input": [
-        640,
-        360
-      ],
-      "results": [
-        {
-          "label": "ONNX Runtime Web",
-          "medianMs": 147.69999999925494,
-          "p95Ms": 172.80000000074506,
-          "runs": 40,
-          "maxError": 9.360900878885303e-7
-        },
-        {
-          "label": "Từng điểm ảnh",
-          "medianMs": 62.5,
-          "p95Ms": 67.89999999850988,
-          "runs": 40,
-          "maxError": 5.969573975139753e-7
-        },
-        {
-          "label": "Hai điểm ảnh",
-          "medianMs": 78,
-          "p95Ms": 79.90000000223517,
-          "runs": 40,
-          "maxError": 5.969573975139753e-7
-        },
-        {
-          "label": "Hai điểm ảnh, xếp theo kênh",
-          "medianMs": 78.30000000074506,
-          "p95Ms": 82.30000000074506,
-          "runs": 40,
-          "maxError": 5.969573975139753e-7
-        },
-        {
-          "label": "Hai điểm ảnh, xếp theo kênh, lưu 16-bit",
-          "medianMs": 78.59999999776483,
-          "p95Ms": 79.89999999850988,
-          "runs": 40,
-          "maxError": 5.969573975139753e-7
         }
       ]
     }
@@ -97,7 +60,7 @@
       96,
       54
     ],
-    "naiveMs": 42.5,
-    "packedMs": 2.599999997764826
+    "naiveMs": 42.29999999701977,
+    "packedMs": 2.899999998509884
   }
 }

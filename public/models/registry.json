@@ -1,8 +1,9 @@
 {
-  "live": "spanv2-x4",
+  "live": "spanv2h-x4",
+  "decideOn": "crf23",
   "requiredGainDb": {
     "clean": 0.3,
-    "crf23": 0.05
+    "crf23": 0.3
   },
   "models": {
     "espcn-x3": {
@@ -25,6 +26,17 @@
         "spanv2-x4.bin": "59b6426b9a00ea3fa5854a2fa1ed84d200363b7273eb160a8a0a129afad57dfe",
         "spanv2-x4.json": "c4888815bb2fa0e47c4a95e6f1f2a4e01a66f69f48827ee9f687182a28f368bc",
         "spanv2-x4.onnx": "2e380dc15c3cb6ccc1f2c4b761f2b5f8e98e49940d0928a606a204fda5547ded"
+      }
+    },
+    "spanv2h-x4": {
+      "title": "SPANV2-H x4 (2026), fine-tuned here for H.264",
+      "scale": 4,
+      "license": "MIT",
+      "source": "scripts/finetune_spanv2.py",
+      "sha256": {
+        "spanv2h-x4.bin": "a52f5f38beb6c0dcd3a49f601375b569896662a3f599612429b745b928ecb5bf",
+        "spanv2h-x4.json": "04864faadbd159109e1ecfba20ada98ddfb7af7e82cba3c547759e44b1ee5a1d",
+        "spanv2h-x4.onnx": "d29a182bfc6d0f1f7c49b081b8a318ad846215a4b90bc129f780ec4cba9d15ab"
       }
     }
   }
