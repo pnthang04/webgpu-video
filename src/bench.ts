@@ -5,10 +5,7 @@ import type { Kernel } from './engine/shaders';
 import { type Gpu, openGpu, Upscaler } from './engine/upscaler';
 import { KERNELS, NAIVE } from './labels';
 
-const TESTS = [
-  { file: 'spanv2-x4', width: 640, height: 360 },
-  { file: 'espcn-x3', width: 640, height: 360 },
-];
+const TESTS = [{ file: 'spanv2-x4', width: 640, height: 360 }];
 /** Small enough for the naive version, which can hang the GPU at video size. */
 const TINY = [96, 54] as const;
 /** Laptop GPUs start at a low clock speed. Without this, whatever runs first looks slow. */
@@ -64,14 +61,26 @@ function transpose(values: ArrayLike<number>, colors: number, toPlanes: boolean)
   return result;
 }
 
-async function benchOnnxRuntime(file: string, model: Model, width: number, height: number): Promise<Result> {
-  const session = await ort.InferenceSession.create(`./models/${file}.onnx`, {
-    executionProviders: ['webgpu'],
-    preferredOutputLocation: 'gpu-buffer',
-  });
-  const device = (await ort.env.webgpu.device) as GPUDevice;
+/**
+ * `tuned` uses the fastest settings found: a fixed image size, which allows recording the GPU commands
+ * once and replaying them. The other layout, NCHW, was slower.
+ */
+async function benchOnnxRuntime(
+  file: string,
+  model: Model,
+  width: number,
+  height: number,
+  tuned: boolean,
+): Promise<Result> {
   const colors = inputChannels(model);
+  let device!: GPUDevice;
   const run = async (image: ArrayLike<number>, w: number, h: number) => {
+    const session = await ort.InferenceSession.create(`./models/${file}.onnx`, {
+      executionProviders: ['webgpu'],
+      preferredOutputLocation: 'gpu-buffer',
+      ...(tuned && { enableGraphCapture: true, freeDimensionOverrides: { h, w } }),
+    });
+    device = (await ort.env.webgpu.device) as GPUDevice;
     const planes = transpose(image, colors, true);
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     const gpuBuffer = device.createBuffer({ size: planes.byteLength, usage });
@@ -79,13 +88,16 @@ async function benchOnnxRuntime(file: string, model: Model, width: number, heigh
     const input = ort.Tensor.fromGpuBuffer(gpuBuffer, { dataType: 'float32', dims: [1, colors, h, w] });
     return {
       once: async () => (await session.run({ [session.inputNames[0]]: input }))[session.outputNames[0]],
-      free: () => gpuBuffer.destroy(),
+      free: () => {
+        gpuBuffer.destroy();
+        return session.release();
+      },
     };
   };
   const fixture = fixtureFor(model);
   const check = await run(fixture.input, fixture.width, fixture.height);
   const output = (await (await check.once()).getData(true)) as Float32Array;
-  check.free();
+  await check.free();
 
   const bench = await run(noise(width * height * colors), width, height);
   const timing = await time(async () => {
@@ -93,9 +105,9 @@ async function benchOnnxRuntime(file: string, model: Model, width: number, heigh
     await device.queue.onSubmittedWorkDone();
     result.dispose();
   });
-  bench.free();
-  await session.release();
-  return { label: 'ONNX Runtime Web', ...timing, maxError: errorOf(transpose(output, colors, false), model) };
+  await bench.free();
+  const label = tuned ? 'ONNX Runtime Web, đã tối ưu' : 'ONNX Runtime Web, mặc định';
+  return { label, ...timing, maxError: errorOf(transpose(output, colors, false), model) };
 }
 
 async function benchKernel(gpu: Gpu, model: Model, label: string, width: number, height: number): Promise<Result> {
@@ -136,18 +148,22 @@ function show(reports: ModelReport[]): void {
     return element;
   };
   $('rows').replaceChildren(
-    ...reports.flatMap(({ model, input, results }) => [
-      row('th', [`${model}, ảnh vào ${input.join('×')}`]),
-      ...results.map((r) =>
-        row('td', [
-          r.label,
-          `${r.medianMs.toFixed(1)} ms`,
-          (1000 / r.medianMs).toFixed(0),
-          `${(results[0].medianMs / r.medianMs).toFixed(2)}×`,
-          r.maxError.toExponential(1),
-        ]),
-      ),
-    ]),
+    ...reports.flatMap(({ model, input, results }) => {
+      // The fairest comparison is with the faster of the two ONNX Runtime setups.
+      const baseline = Math.min(results[0].medianMs, results[1].medianMs);
+      return [
+        row('th', [`${model}, ảnh vào ${input.join('×')}`]),
+        ...results.map((r) =>
+          row('td', [
+            r.label,
+            `${r.medianMs.toFixed(1)} ms`,
+            (1000 / r.medianMs).toFixed(0),
+            `${(baseline / r.medianMs).toFixed(2)}×`,
+            r.maxError.toExponential(1),
+          ]),
+        ),
+      ];
+    }),
   );
 }
 
@@ -160,18 +176,19 @@ async function runBenchmark(): Promise<string> {
   let gpuError = '';
   gpu.device.addEventListener('uncapturederror', (event) => (gpuError ||= event.error.message));
   const reports: ModelReport[] = [];
-  let tiny;
   for (const { file, width, height } of TESTS) {
     const model = await loadModel(`./models/${file}`);
     say(`Đang đo ${model.name}: ONNX Runtime Web…`);
-    const results = [await benchOnnxRuntime(file, model, width, height)];
+    const results: Result[] = [];
+    for (const tuned of [false, true]) results.push(await benchOnnxRuntime(file, model, width, height, tuned));
     for (const label of Object.keys(KERNELS)) {
       say(`Đang đo ${model.name}: ${label}…`);
       results.push(await benchKernel(gpu, model, label, width, height));
     }
     reports.push({ model: model.name, input: [width, height], results });
-    if (!model.head) tiny = await benchNaive(gpu, model);
   }
+  // The naive version exists only for plain convolutions.
+  const tiny = await benchNaive(gpu, await loadModel('./models/espcn-x3'));
   gpu.device.destroy();
   if (gpuError) throw new Error(gpuError);
 
