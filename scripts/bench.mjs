@@ -1,10 +1,13 @@
 // Run the benchmark page in a separate, temporary Chrome and print the JSON report.
 //
 //   npm run dev            (in another terminal)
-//   node scripts/bench.mjs [--gpu high|low] [--url http://127.0.0.1:5199/bench.html] [--out file.json]
+//   node scripts/bench.mjs [--gpu high|low|software] [--url http://127.0.0.1:5199/bench.html] [--out file.json]
 //
 // On laptops with two GPUs, Chrome on Windows usually picks the integrated one. `--gpu high` asks
-// for the discrete one without changing any Chrome or Windows setting.
+// for the discrete one without changing any Chrome or Windows setting. `--gpu software` needs no GPU at
+// all, for checking the shaders in CI:
+//
+//   node scripts/bench.mjs --gpu software --url http://127.0.0.1:5199/tune.html#check
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +29,13 @@ const chrome = [
 ].find((path) => path && existsSync(path));
 if (!chrome) throw new Error('Chrome not found. Set CHROME_PATH.');
 
+const gpuFlags = {
+  high: ['--force_high_performance_gpu'],
+  low: ['--force_low_power_gpu'],
+  software: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader'],
+}[values.gpu];
+if (!gpuFlags) throw new Error('--gpu must be high, low or software');
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const profile = mkdtempSync(join(tmpdir(), 'webgpu-bench-'));
 const browser = spawn(chrome, [
@@ -33,7 +43,7 @@ const browser = spawn(chrome, [
   '--remote-debugging-port=0',
   `--user-data-dir=${profile}`,
   '--no-first-run',
-  values.gpu === 'high' ? '--force_high_performance_gpu' : '--force_low_power_gpu',
+  ...gpuFlags,
   values.url,
 ]);
 

@@ -27,6 +27,21 @@ jobs:
         if: github.ref == 'refs/heads/main'
         with: { path: dist }
 
+  shaders:
+    name: Shaders on a software GPU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Every shader gives the same result as ONNX Runtime
+        run: |
+          npx vite --port 5199 --strictPort --host 127.0.0.1 &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:5199/tune.html
+          node scripts/bench.mjs --gpu software --url "http://127.0.0.1:5199/tune.html#check"
+
   model:
     name: Model quality gate
     runs-on: ubuntu-24.04
@@ -83,7 +98,7 @@ jobs:
   deploy:
     name: Publish the demo
     if: github.ref == 'refs/heads/main'
-    needs: [web, model, kubernetes]
+    needs: [web, shaders, model, kubernetes]
     runs-on: ubuntu-24.04
     permissions:
       pages: write

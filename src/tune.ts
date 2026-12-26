@@ -2,6 +2,7 @@ import { checkError } from './check';
 import { inputChannels, loadModel } from './engine/model';
 import type { Kernel } from './engine/shaders';
 import { openGpu, Upscaler } from './engine/upscaler';
+import { KERNELS as SHIPPED, NAIVE } from './labels';
 import { probe } from './probe';
 
 /**
@@ -29,8 +30,36 @@ function parseKernel(text: string): Kernel {
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 
+/**
+ * Compare every shader on the site with ONNX Runtime and fail when one is off. Speed does not matter
+ * here, so this also runs on a software GPU: see the CI workflow.
+ */
+async function checkShaders(): Promise<string> {
+  const gpu = await openGpu();
+  let gpuError = '';
+  gpu.device.addEventListener('uncapturederror', (event) => (gpuError ||= event.error.message));
+  const rows = [];
+  for (const name of ['espcn-x3', 'spanv2-x4']) {
+    const model = await loadModel(`./models/${name}`);
+    for (const [label, kernel] of Object.entries({ 'Bản đơn giản': NAIVE, ...SHIPPED })) {
+      if (kernel.naive && model.head) continue; // Only written for plain convolutions.
+      const upscaler = await Upscaler.create(gpu, model, kernel);
+      const error = await checkError(upscaler, model);
+      // Random noise is the worst case for 16-bit storage. On real video it makes no visible difference.
+      const limit = upscaler.kernel.halfStorage ? 0.02 : 1e-4;
+      rows.push({ model: name, kernel: label, error, limit, ok: error <= limit });
+      upscaler.destroy();
+    }
+  }
+  if (gpuError) throw new Error(gpuError);
+  const report = `{"gpu":"${gpu.name}","rows":[\n${rows.map((row) => JSON.stringify(row)).join(',\n')}\n]}`;
+  if (!rows.every((row) => row.ok)) throw new Error(report);
+  return report;
+}
+
 async function runBenchmark(): Promise<string> {
   const options = new URLSearchParams(location.hash.slice(1));
+  if (options.has('check')) return checkShaders();
   const name = options.get('model') ?? 'spanv2-x4';
   const size = (options.get('size') ?? '480x270').split('x').map(Number) as [number, number];
   const rounds = Number(options.get('rounds') ?? 5);
