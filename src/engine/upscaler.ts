@@ -74,11 +74,18 @@ export class Upscaler {
     const kernel: Kernel = model.head ? tuning : { ...tuning, halfStorage: false, planar: false };
     const { device } = gpu;
     const color = inputChannels(model) === 3;
-    const compute = (code: string) =>
-      device.createComputePipelineAsync({
-        layout: 'auto',
-        compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
-      });
+    // Many layers have the same shape and so the same shader. Compiling is slow, so do it once each.
+    const compiled = new Map<string, Promise<GPUComputePipeline>>();
+    const compute = (code: string) => {
+      const pipeline =
+        compiled.get(code) ??
+        device.createComputePipelineAsync({
+          layout: 'auto',
+          compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
+        });
+      compiled.set(code, pipeline);
+      return pipeline;
+    };
     const module = device.createShaderModule({ code: presentShader(kernel, model.scale, color) });
     const steps = createSteps(gpu, model, kernel);
     const [present, prepare, ...pipelines] = await Promise.all([
@@ -149,8 +156,11 @@ export class Upscaler {
     this.frame = { width, height, small, pixels, features, view, groups, presentGroup };
   }
 
-  /** Process one video frame. Draw it afterwards with `draw`. `measure` makes `readTimings` work. */
-  process(source: HTMLVideoElement | VideoFrame, measure = false): void {
+  /**
+   * Process one video frame. Draw it afterwards with `draw`. Without `runModel` only the plain side
+   * is updated. `measure` makes `readTimings` work.
+   */
+  process(source: HTMLVideoElement | VideoFrame, { runModel = true, measure = false } = {}): void {
     const frame = this.requireFrame();
     const { device } = this.gpu;
     const encoder = device.createCommandEncoder();
@@ -163,13 +173,13 @@ export class Upscaler {
       frame.small.createView(),
       { buffer: frame.pixels },
     ]);
-    const timed = measure && this.queries?.read.mapState === 'unmapped';
+    const timed = measure && runModel && this.queries?.read.mapState === 'unmapped';
     const pass = this.beginPass(encoder, 0, timed);
     pass.setPipeline(this.prepare);
     pass.setBindGroup(0, group);
     pass.dispatchWorkgroups(Math.ceil(frame.width / 8), Math.ceil(frame.height / 8));
     pass.end();
-    this.encodeModel(encoder, timed);
+    if (runModel) this.encodeModel(encoder, timed);
     if (timed) this.resolveQueries(encoder);
     device.queue.submit([encoder.finish()]);
   }

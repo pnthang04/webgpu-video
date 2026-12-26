@@ -1,5 +1,5 @@
 import { checkError } from './check';
-import { loadModel } from './engine/model';
+import { inputChannels, loadModel } from './engine/model';
 import type { Kernel } from './engine/shaders';
 import { openGpu, Upscaler } from './engine/upscaler';
 import { probe } from './probe';
@@ -45,9 +45,13 @@ async function runBenchmark(): Promise<string> {
     const error = await checkError(upscaler, model);
     candidates.push({ kernel, upscaler, error, samples: [] as number[], passes: [] as number[][] });
   }
+  // Real content matters: with an all-zero image some GPUs are much faster.
+  const noise = Float32Array.from({ length: size[0] * size[1] * inputChannels(model) }, Math.random);
   // Take turns, so that a GPU that heats up or changes clock speed affects every candidate alike.
   for (let round = 0; round < rounds; round++) {
     for (const { upscaler, samples, passes } of candidates) {
+      upscaler.resize(...size);
+      if (options.get('input') !== 'zero') upscaler.runModel(noise);
       samples.push(await upscaler.measure(...size, round ? 60 : 300, 7));
       passes.push(await upscaler.timeModel());
       upscaler.release();

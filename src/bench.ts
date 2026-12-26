@@ -6,7 +6,7 @@ import { type Gpu, openGpu, Upscaler } from './engine/upscaler';
 import { KERNELS, NAIVE } from './labels';
 
 const TESTS = [
-  { file: 'spanv2-x4', width: 480, height: 270 },
+  { file: 'spanv2-x4', width: 640, height: 360 },
   { file: 'espcn-x3', width: 640, height: 360 },
 ];
 /** Small enough for the naive version, which can hang the GPU at video size. */

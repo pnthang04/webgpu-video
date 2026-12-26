@@ -1,13 +1,17 @@
 import type { Kernel } from './engine/shaders';
 
-const packed = (scalar: Kernel['scalar'], ...block: [number, number]): Kernel => ({ scalar, workgroup: [8, 8], block });
-
 /** The slow starting point. See `Kernel.naive`. */
 export const NAIVE: Kernel = { naive: true, scalar: 'f32', workgroup: [8, 8], block: [1, 1] };
 
-/** Safe at video size. The page measures them and starts with the fastest. */
+const base: Kernel = { scalar: 'f32', workgroup: [8, 8], block: [1, 1] };
+
+/** What the demo uses: the fastest on every GPU tried so far. */
+export const DEFAULT: Kernel = { ...base, block: [1, 2], planar: true, halfStorage: true };
+
+/** Steps from simple to fast, all safe at video size, for the benchmark page. */
 export const KERNELS: Record<string, Kernel> = {
-  '1 điểm ảnh mỗi lượt': packed('f32', 1, 1),
-  '2 điểm ảnh mỗi lượt': packed('f32', 2, 1),
-  '4 điểm ảnh mỗi lượt': packed('f32', 2, 2),
+  'Từng điểm ảnh': base,
+  'Hai điểm ảnh': { ...base, block: [1, 2] },
+  'Hai điểm ảnh, xếp theo kênh': { ...base, block: [1, 2], planar: true },
+  'Hai điểm ảnh, xếp theo kênh, lưu 16-bit': DEFAULT,
 };

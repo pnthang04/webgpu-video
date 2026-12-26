@@ -25,16 +25,15 @@
       <div id="controls">
         <button id="play" type="button">Tạm dừng</button>
         <label class="button">Mở video của bạn<input id="file" type="file" accept="video/*" /></label>
-        <label>Kích thước xử lý
-          <select id="height">
-            <option value="180">180p</option><option value="270">270p</option>
-            <option value="360" selected>360p</option><option value="480">480p</option>
+        <label>Làm nét
+          <select id="mode">
+            <option value="auto" selected>Tự động, giữ video mượt</option><option value="on">Luôn bật</option>
           </select>
         </label>
-        <label>Cách tính <select id="variant"></select></label>
       </div>
       <section aria-label="Số đo">
         <dl id="stats">
+          <div><dt>Trạng thái</dt><dd id="state">–</dd></div>
           <div><dt>Khung hình mỗi giây</dt><dd id="fps">–</dd></div>
           <div><dt>GPU mỗi khung</dt><dd id="gpu-time">–</dd></div>
           <div><dt>Khung bị bỏ</dt><dd id="dropped">0</dd></div>
