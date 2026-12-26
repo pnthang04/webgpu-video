@@ -2,6 +2,7 @@ import { Controller } from './controller';
 import { loadModel } from './engine/model';
 import { openGpu, Upscaler } from './engine/upscaler';
 import { DEFAULT } from './labels';
+import { type FrameEvent, openPlayer, type Player } from './player';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video = $<HTMLVideoElement>('video');
@@ -40,15 +41,15 @@ async function start(): Promise<void> {
   let dropped = 0;
   let finished: number[] = [];
   let timings: number[] = [];
-  let frameMs = NaN;
-  let lastMediaTime = NaN;
+  let player: Player | undefined;
+  let last: FrameEvent | undefined;
 
   const draw = () => {
     if (hasResult) upscaler.draw(context.getCurrentTexture(), modelIsLive ? split.valueAsNumber : 1);
   };
 
   /** Time the model on this frame without showing the result. */
-  const runTrial = async () => {
+  const runTrial = async (frameMs: number) => {
     trialRunning = true;
     // Let earlier frames finish first, so that only the model is measured.
     await gpu.device.queue.onSubmittedWorkDone();
@@ -63,17 +64,16 @@ async function start(): Promise<void> {
     if (modeSelect.value === 'auto') controller.trialDone(ok ? now - begin : null, frameMs, now);
   };
 
-  const processFrame = () => {
-    if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+  const processFrame = (event: FrameEvent) => {
     const now = performance.now();
+    last = event;
+    for (let i = 0; i < event.skipped; i++) controller.frame(true, now);
     const isLate = inFlight >= MAX_IN_FLIGHT;
-    if (!video.paused) controller.frame(isLate, now);
-    if (isLate) {
-      dropped++;
-      return;
-    }
-    const height = Math.min(MAX_HEIGHT, video.videoHeight);
-    const width = Math.round((height * video.videoWidth) / video.videoHeight);
+    controller.frame(isLate, now);
+    dropped += event.skipped + (isLate ? 1 : 0);
+    if (isLate) return;
+    const height = Math.min(MAX_HEIGHT, event.height);
+    const width = Math.round((height * event.width) / event.height);
     upscaler.resize(width, height);
     if (canvas.width !== width * model.scale || canvas.height !== height * model.scale) {
       canvas.width = width * model.scale;
@@ -81,10 +81,9 @@ async function start(): Promise<void> {
       $('stage').style.aspectRatio = `${width} / ${height}`;
       $('size').textContent = `${width}×${height} → ${canvas.width}×${canvas.height}`;
     }
-    // A paused video has no deadline, so it always gets the model.
-    modelIsLive = modeSelect.value === 'on' || video.paused || controller.phase === 'live';
+    modelIsLive = modeSelect.value === 'on' || controller.phase === 'live';
     const runModel = modelIsLive || controller.phase === 'shadow';
-    upscaler.process(video, { runModel, measure: true });
+    upscaler.process(event.source, { runModel, measure: true });
     hasResult = true;
     draw();
     inFlight++;
@@ -98,46 +97,48 @@ async function start(): Promise<void> {
         if (latest) timings = latest.map((ms, i) => (timings[i] === undefined ? ms : timings[i] * 0.9 + ms * 0.1));
       });
     } else if (!trialRunning && controller.wantsTrial(now)) {
-      void runTrial();
+      void runTrial(event.frameMs);
     }
   };
-
-  const onVideoFrame = (_: number, { mediaTime }: VideoFrameCallbackMetadata) => {
-    const step = (mediaTime - lastMediaTime) * 1000;
-    // The shortest recent step is the real frame time; skipped frames only make steps longer.
-    if (step > 1 && step < 200) frameMs = Number.isNaN(frameMs) ? step : Math.min(frameMs * 1.01, step);
-    lastMediaTime = mediaTime;
-    processFrame();
-    video.requestVideoFrameCallback(onVideoFrame);
-  };
-  video.requestVideoFrameCallback(onVideoFrame);
 
   const restart = () => {
     controller.reset(performance.now());
     timings = [];
     dropped = 0;
     finished = [];
-    if (video.paused) processFrame();
   };
   split.addEventListener('input', () => {
     $('divider').style.left = `${split.valueAsNumber * 100}%`;
     draw();
   });
   modeSelect.addEventListener('change', restart);
-  playButton.addEventListener('click', () => (video.paused ? void video.play() : video.pause()));
-  video.addEventListener('play', () => (playButton.textContent = 'Tạm dừng'));
-  video.addEventListener('pause', () => {
-    playButton.textContent = 'Phát';
-    processFrame();
+  playButton.addEventListener('click', () => {
+    if (!player) return;
+    if (!player.paused) {
+      player.pause();
+      playButton.textContent = 'Phát';
+      // A still picture has no deadline, so it always gets the model.
+      if (hasResult && !modelIsLive) {
+        upscaler.repeatModel();
+        modelIsLive = true;
+        draw();
+      }
+      return;
+    }
+    playButton.textContent = 'Tạm dừng';
+    controller.reset(performance.now());
+    void player.play();
   });
 
-  let objectUrl = '';
-  const open = async (url: string, name: string) => {
-    video.src = url;
-    frameMs = lastMediaTime = NaN;
+  const open = async (file: Blob, name: string) => {
+    player?.close();
+    hasResult = modelIsLive = false;
+    last = undefined;
     restart();
     try {
-      await video.play();
+      player = await openPlayer(file, video, processFrame);
+      await player.play();
+      playButton.textContent = 'Tạm dừng';
       say(`Đang phát: ${name}. Kéo ngang trên hình để so sánh.`);
     } catch {
       say(`Không phát được ${name}. Trình duyệt có thể không hỗ trợ định dạng này.`, true);
@@ -145,18 +146,16 @@ async function start(): Promise<void> {
   };
   $<HTMLInputElement>('file').addEventListener('change', (event) => {
     const file = (event.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-    objectUrl = URL.createObjectURL(file);
-    void open(objectUrl, file.name);
+    if (file) void open(file, file.name);
   });
 
   setInterval(() => {
     const now = performance.now();
     finished = finished.filter((time) => now - time < 1000);
-    $('fps').textContent = video.paused ? '–' : String(finished.length);
+    $('fps').textContent = !player || player.paused ? '–' : String(finished.length);
     $('dropped').textContent = String(dropped);
-    $('state').textContent = modelIsLive
+    $('decoder').textContent = !last ? '–' : player?.decodesOnCpu ? 'CPU' : 'Trình duyệt tự chọn';
+    $('state').textContent = !hasResult ? '–' : modelIsLive
       ? 'Đang làm nét'
       : controller.phase === 'shadow'
         ? 'Đang thử ngầm trên GPU'
@@ -177,7 +176,8 @@ async function start(): Promise<void> {
     );
   }, 500);
 
-  await open('./samples/big-buck-bunny-360p.mp4', 'clip mẫu Big Buck Bunny');
+  const sample = await fetch('./samples/big-buck-bunny-360p.mp4');
+  await open(await sample.blob(), 'clip mẫu Big Buck Bunny');
 }
 
 start().catch((error: Error) => say(error.message, true));
