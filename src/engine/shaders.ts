@@ -197,9 +197,9 @@ export function headShader({ inChannels, outChannels }: HeadLayer, kernel: Kerne
   return /* wgsl */ `${header(kernel)}
 @group(0) @binding(0) var<uniform> size: vec2i;
 @group(0) @binding(1) var<storage, read> src: array<${store.type}>;
-@group(0) @binding(2) var<storage, read_write> dst: array<vec4<${S}>>;
+@group(0) @binding(2) var<storage, read_write> dst: array<${store.type}>;
 @group(0) @binding(3) var<storage, read> pixels: array<vec4<${S}>>;
-@group(0) @binding(4) var<storage, read> pixel_weights: array<mat4x4<${S}>>;
+@group(0) @binding(4) var<storage, read> pixel_weights: array<mat3x4<${S}>>;
 @group(0) @binding(5) var<storage, read> depth_weights: array<vec4<${S}>>;
 @group(0) @binding(6) var<storage, read> point_weights: array<mat4x4<${S}>>;
 ${INDEX}
@@ -212,7 +212,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 ${store.plane}
 ${lines(outGroups, (g) => `  var s${g} = vec4<${S}>(0);`)}
   for (var tap = 0; tap < 25; tap++) {
-    let color = pixels[index(p + vec2i(tap % 5, tap / 5) - 2)];
+    let color = pixels[index(p + vec2i(tap % 5, tap / 5) - 2)].rgb;
 ${lines(outGroups, (g) => `    s${g} += pixel_weights[tap * ${outGroups.length} + ${g}] * color;`)}
   }
 ${lines(inGroups, (g) => `  var f${g} = vec4<${S}>(0);`)}
@@ -220,11 +220,11 @@ ${lines(inGroups, (g) => `  var f${g} = vec4<${S}>(0);`)}
     let at = index(p + vec2i(tap % 3, tap / 3) - 1);
 ${lines(inGroups, (g) => `    f${g} += depth_weights[tap * ${inGroups.length} + ${g}] * ${store.read(`src[${store.at('at', g, inGroups.length)}]`)};`)}
   }
-  let at = index(p) * ${outGroups.length};
-${lines(
-  outGroups,
-  (g) => `  dst[at + ${g}] = s${g} + ${inGroups.map((i) => `point_weights[${i * outGroups.length + g}] * f${i}`).join(' + ')};`,
-)}
+  let pixel = index(p);
+${lines(outGroups, (g) => {
+  const point = inGroups.map((i) => `point_weights[${i * outGroups.length + g}] * f${i}`).join(' + ');
+  return `  dst[${store.at('pixel', g, outGroups.length)}] = ${store.write(`s${g} + ${point}`)};`;
+})}
 }`;
 }
 
@@ -257,7 +257,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
  * is far less sensitive to blurry color.
  */
 export function presentShader(kernel: Kernel, scale: number, color: boolean): string {
-  const S = kernel.scalar;
+  const store = storage(kernel);
   const sub = scale * scale;
   const groups = groupsOf4(sub * (color ? 3 : 1));
   return /* wgsl */ `${header(kernel)}
@@ -265,8 +265,9 @@ struct View { size: vec2i, split: f32, unused: f32 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var small: texture_2d<f32>;
 @group(0) @binding(2) var smooth_sampler: sampler;
-@group(0) @binding(3) var<storage, read> features: array<vec4<${S}>>;
+@group(0) @binding(3) var<storage, read> features: array<${store.type}>;
 ${LUMA}
+${store.functions}
 
 @vertex
 fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -274,7 +275,10 @@ fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 }
 
 fn feature(pixel: i32, channel: i32) -> f32 {
-  return f32(features[pixel * ${groups} + channel / 4][channel % 4]);
+  let size = view.size;
+${store.plane}
+  let group = ${store.read(`features[${store.at('pixel', 'channel / 4', groups)}]`)};
+  return f32(group[channel % 4]);
 }
 
 @fragment

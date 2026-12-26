@@ -9,12 +9,15 @@ type Shape = Pick<ConvLayer, 'kernel' | 'inChannels' | 'outChannels' | 'weightOf
  *
  * Four input channels and four output channels form one mat4x4, whose column j holds the weights
  * from input channel j. Matrices are ordered [input group][ky][kx][output group]. A layer with a
- * single input channel stores one vec4 per output group instead.
+ * single input channel stores one vec4 per output group instead: a matrix with one column.
  */
-export function packWeights(layer: Shape, data: Float32Array): Float32Array<ArrayBuffer> {
+export function packWeights(
+  layer: Shape,
+  data: Float32Array,
+  columns = layer.inChannels === 1 ? 1 : 4,
+): Float32Array<ArrayBuffer> {
   const { kernel, inChannels, outChannels, weightOffset } = layer;
   const outGroups = groupsOf4(outChannels);
-  const columns = inChannels === 1 ? 1 : 4;
   const taps = kernel * kernel;
   const packed = new Float32Array(taps * Math.ceil(inChannels / columns) * outGroups * columns * 4);
   for (let o = 0; o < outChannels; o++) {
@@ -44,7 +47,7 @@ export function packHead(head: HeadLayer, data: Float32Array): Float32Array<Arra
     for (let tap = 0; tap < 9; tap++) depth[tap * stride + i] = data[depthWeightOffset + i * 9 + tap];
   }
   return [
-    packWeights({ kernel: 5, inChannels: 3, outChannels, weightOffset: pixelWeightOffset }, data),
+    packWeights({ kernel: 5, inChannels: 3, outChannels, weightOffset: pixelWeightOffset }, data, 3),
     depth,
     packWeights({ kernel: 1, inChannels, outChannels, weightOffset: pointWeightOffset }, data),
   ];

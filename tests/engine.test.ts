@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { featuresOnCpu, maxDifference, pixelShuffle } from '../src/engine/cpu';
 import type { Model } from '../src/engine/model';
+import { shareBuffers } from '../src/engine/upscaler';
 import { fromHalf, groupsOf4, packBias, packWeights, toHalf } from '../src/engine/weights';
 import espcnFixture from './fixtures/espcn-x3.json';
 import spanFixture from './fixtures/spanv2-x4.json';
@@ -77,5 +78,25 @@ describe('half precision', () => {
       const value = fromHalf(bits);
       if (Number.isFinite(value) && toHalf(value) !== bits) throw new Error(`Failed for ${bits}`);
     }
+  });
+});
+
+describe('buffer sharing', () => {
+  it.each([
+    ['ESPCN', model, 4],
+    ['SPANV2', span, 4],
+  ])('never overwrites something %s still needs', (_, { layers, head }, most) => {
+    const sizes = [...layers.map((l) => groupsOf4(l.outChannels)), ...(head ? [groupsOf4(head.outChannels)] : [])];
+    const slots = shareBuffers({ layers }, sizes);
+    expect(new Set(slots).size).toBeLessThanOrEqual(most);
+    slots.forEach((slot, i) => {
+      const reads = i ? [i - 1] : [];
+      if (layers[i]?.attention) reads.push(layers[i].attention!.skip);
+      for (const from of reads) {
+        // From the moment it is written until it is read here, nobody else may use the buffer.
+        expect(slots.slice(from + 1, i + 1)).not.toContain(slots[from]);
+      }
+      expect(sizes[slots.indexOf(slot)]).toBe(sizes[i]);
+    });
   });
 });

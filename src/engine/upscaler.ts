@@ -127,10 +127,12 @@ export class Upscaler {
       return device.createBuffer({ size: Math.ceil(size / 4) * 4, usage });
     };
     const pixels = image(inputChannels(this.model) === 1 ? bytes : 4 * bytes);
-    const features = this.steps.map(({ outChannels }, i) => {
-      const isHead = i === this.model.layers.length;
-      return image(groupsOf4(outChannels) * (isHead ? 4 * bytes : groupBytes(this.kernel)));
-    });
+    const sizes = this.steps.map((step) => groupsOf4(step.outChannels) * groupBytes(this.kernel));
+    const slots = shareBuffers(this.model, sizes);
+    const buffers = Array.from({ length: Math.max(...slots) + 1 }, (_, slot) =>
+      image(Math.max(...sizes.filter((_, i) => slots[i] === slot))),
+    );
+    const features = slots.map((slot) => buffers[slot]);
     const view = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(view, 0, new Int32Array([width, height]));
     const small = device.createTexture({
@@ -139,8 +141,8 @@ export class Upscaler {
       usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
     });
     const groups = this.steps.map((step, i) => {
-      const buffers = [features[i - 1] ?? pixels, features[i], ...step.extra({ pixels, features })];
-      return this.bind(this.pipelines[i], [{ buffer: view, size: 8 }, ...buffers.map((buffer) => ({ buffer }))]);
+      const used = [features[i - 1] ?? pixels, features[i], ...step.extra({ pixels, features })];
+      return this.bind(this.pipelines[i], [{ buffer: view, size: 8 }, ...used.map((buffer) => ({ buffer }))]);
     });
     const last = features[features.length - 1];
     const presentGroup = this.bind(this.present, [{ buffer: view }, small.createView(), this.sampler, { buffer: last }]);
@@ -250,10 +252,10 @@ export class Upscaler {
     return (await this.readTimings())?.slice(1) ?? [];
   }
 
-  /** Copy the output of a step back to the CPU as [y][x][channel], channels padded to a multiple of 4. */
-  async readFeatures(step = this.steps.length - 1): Promise<Float32Array> {
+  /** Copy the model output back to the CPU as [y][x][channel], channels padded to a multiple of 4. */
+  async readFeatures(): Promise<Float32Array> {
     const { features, width, height } = this.requireFrame();
-    const source = features[step];
+    const source = features[features.length - 1];
     const { device } = this.gpu;
     const read = device.createBuffer({ size: source.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     const encoder = device.createCommandEncoder();
@@ -262,16 +264,18 @@ export class Upscaler {
     await read.mapAsync(GPUMapMode.READ);
     const bytes = read.getMappedRange().slice(0);
     read.destroy();
+    const { scalar, halfStorage, planar } = this.kernel;
     const values =
-      this.kernel.scalar === 'f16' ? Float32Array.from(new Uint16Array(bytes), fromHalf) : new Float32Array(bytes);
-    const channels = groupsOf4(this.steps[step].outChannels) * 4;
-    const row = width * channels;
-    const result = new Float32Array(row * height);
-    for (let y = 0; y < height; y++) {
-      const start = ((y + PAD) * (width + 2 * PAD) + PAD) * channels;
-      result.set(values.subarray(start, start + row), y * row);
-    }
-    return result;
+      scalar === 'f16' || halfStorage ? Float32Array.from(new Uint16Array(bytes), fromHalf) : new Float32Array(bytes);
+    const groups = groupsOf4(this.steps[this.steps.length - 1].outChannels);
+    const stride = width + 2 * PAD;
+    const plane = stride * (height + 2 * PAD);
+    return Float32Array.from({ length: width * height * groups * 4 }, (_, at) => {
+      const [channel, pixel] = [at % (groups * 4), Math.floor(at / (groups * 4))];
+      const stored = (Math.floor(pixel / width) + PAD) * stride + (pixel % width) + PAD;
+      const group = channel >> 2;
+      return values[(planar ? group * plane + stored : stored * groups + group) * 4 + (channel & 3)];
+    });
   }
 
   destroy(): void {
@@ -329,9 +333,32 @@ export class Upscaler {
   release(): void {
     if (!this.frame) return;
     const { small, pixels, features, view } = this.frame;
-    for (const resource of [small, pixels, view, ...features]) resource.destroy();
+    for (const resource of new Set([small, pixels, view, ...features])) resource.destroy();
     this.frame = undefined;
   }
+}
+
+/**
+ * Give every step an output buffer, reusing those whose content is no longer needed. SPANV2 gets by
+ * with 4 buffers instead of 16. Steps only share a buffer when the size matches, because leftovers
+ * in the padding would otherwise be read as part of the image.
+ */
+export function shareBuffers({ layers }: Pick<Model, 'layers'>, sizes: number[]): number[] {
+  const lastUse = sizes.map((_, i) => i + 1);
+  layers.forEach((layer, i) => {
+    if (layer.attention) lastUse[layer.attention.skip] = Math.max(lastUse[layer.attention.skip], i);
+  });
+  const slots: number[] = [];
+  const busyUntil: number[] = [];
+  const slotSize: number[] = [];
+  sizes.forEach((size, i) => {
+    let slot = busyUntil.findIndex((until, k) => until < i && slotSize[k] === size);
+    if (slot < 0) slot = busyUntil.length;
+    slots.push(slot);
+    busyUntil[slot] = lastUse[i];
+    slotSize[slot] = size;
+  });
+  return slots;
 }
 
 /** Attention and the head need every output channel at once. */
