@@ -10,18 +10,20 @@ import { probe } from './probe';
  *   node scripts/bench.mjs --url 'http://127.0.0.1:5199/tune.html#kernels=f32_8x8_2x2,f32_8x8_1x1_4'
  *
  * A kernel is written as precision, workgroup size and pixels per invocation, optionally followed by
- * output groups per invocation or by "winograd".
+ * output groups per invocation, "half" and "planar".
  */
 const KERNELS = ['f32', 'f16'].flatMap((s) => ['1x1', '2x1', '2x2'].map((block) => `${s}_8x8_${block}`));
 
 function parseKernel(text: string): Kernel {
-  const [scalar, workgroup, block, option] = text.split('_');
+  const [scalar, workgroup, block, ...options] = text.split('_');
   const pair = (value: string) => value.split('x').map(Number) as [number, number];
   return {
     scalar: scalar as Kernel['scalar'],
     workgroup: pair(workgroup),
     block: pair(block),
-    ...(option && (option === 'winograd' ? { winograd: true } : { outGroups: Number(option) })),
+    outGroups: options.map(Number).find(Boolean),
+    halfStorage: options.includes('half'),
+    planar: options.includes('planar'),
   };
 }
 

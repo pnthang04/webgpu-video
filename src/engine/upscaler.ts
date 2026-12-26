@@ -1,6 +1,15 @@
 import { inputChannels, type Model } from './model';
-import { convShader, headShader, type Kernel, PAD, prepareShader, presentShader, usesWinograd, workgroups } from './shaders';
-import { fromHalf, groupsOf4, packBias, packHead, packWeights, packWinograd, toHalfArray } from './weights';
+import {
+  convShader,
+  groupBytes,
+  headShader,
+  type Kernel,
+  PAD,
+  prepareShader,
+  presentShader,
+  workgroups,
+} from './shaders';
+import { fromHalf, groupsOf4, packBias, packHead, packWeights, toHalfArray } from './weights';
 
 export interface Gpu {
   device: GPUDevice;
@@ -60,7 +69,9 @@ export class Upscaler {
   private frame?: Frame;
 
   /** Compile the shaders, all at once and off the main thread, since the driver may need seconds. */
-  static async create(gpu: Gpu, model: Model, kernel: Kernel): Promise<Upscaler> {
+  static async create(gpu: Gpu, model: Model, tuning: Kernel): Promise<Upscaler> {
+    // Without a head, the last features are the image itself and are kept as they are.
+    const kernel: Kernel = model.head ? tuning : { ...tuning, halfStorage: false, planar: false };
     const { device } = gpu;
     const color = inputChannels(model) === 3;
     const compute = (code: string) =>
@@ -111,12 +122,15 @@ export class Upscaler {
     const { device } = this.gpu;
     const bytes = this.kernel.scalar === 'f16' ? 2 : 4;
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
-    const image = (channels: number) => {
-      const values = (width + 2 * PAD) * (height + 2 * PAD) * channels;
-      return device.createBuffer({ size: Math.ceil((values * bytes) / 4) * 4, usage });
+    const image = (bytesPerPixel: number) => {
+      const size = (width + 2 * PAD) * (height + 2 * PAD) * bytesPerPixel;
+      return device.createBuffer({ size: Math.ceil(size / 4) * 4, usage });
     };
-    const pixels = image(inputChannels(this.model) === 1 ? 1 : 4);
-    const features = this.steps.map((step) => image(groupsOf4(step.outChannels) * 4));
+    const pixels = image(inputChannels(this.model) === 1 ? bytes : 4 * bytes);
+    const features = this.steps.map(({ outChannels }, i) => {
+      const isHead = i === this.model.layers.length;
+      return image(groupsOf4(outChannels) * (isHead ? 4 * bytes : groupBytes(this.kernel)));
+    });
     const view = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(view, 0, new Int32Array([width, height]));
     const small = device.createTexture({
@@ -133,8 +147,8 @@ export class Upscaler {
     this.frame = { width, height, small, pixels, features, view, groups, presentGroup };
   }
 
-  /** Process one video frame. Draw it afterwards with `draw`. */
-  process(source: HTMLVideoElement | VideoFrame): void {
+  /** Process one video frame. Draw it afterwards with `draw`. `measure` makes `readTimings` work. */
+  process(source: HTMLVideoElement | VideoFrame, measure = false): void {
     const frame = this.requireFrame();
     const { device } = this.gpu;
     const encoder = device.createCommandEncoder();
@@ -147,9 +161,13 @@ export class Upscaler {
       frame.small.createView(),
       { buffer: frame.pixels },
     ]);
-    this.dispatch(encoder, 0, this.prepare, group, [Math.ceil(frame.width / 8), Math.ceil(frame.height / 8), 1]);
-    this.encodeModel(encoder);
-    const timed = this.queries && this.queries.read.mapState === 'unmapped';
+    const timed = measure && this.queries?.read.mapState === 'unmapped';
+    const pass = this.beginPass(encoder, 0, timed);
+    pass.setPipeline(this.prepare);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(Math.ceil(frame.width / 8), Math.ceil(frame.height / 8));
+    pass.end();
+    this.encodeModel(encoder, timed);
     if (timed) this.resolveQueries(encoder);
     device.queue.submit([encoder.finish()]);
   }
@@ -203,7 +221,7 @@ export class Upscaler {
   /** Run the model again on the image already on the GPU. */
   repeatModel(): void {
     const encoder = this.gpu.device.createCommandEncoder();
-    this.encodeModel(encoder);
+    this.encodeModel(encoder, false);
     this.gpu.device.queue.submit([encoder.finish()]);
   }
 
@@ -226,7 +244,7 @@ export class Upscaler {
   async timeModel(): Promise<number[]> {
     if (!this.queries) return [];
     const encoder = this.gpu.device.createCommandEncoder();
-    this.encodeModel(encoder);
+    this.encodeModel(encoder, true);
     this.resolveQueries(encoder);
     this.gpu.device.queue.submit([encoder.finish()]);
     return (await this.readTimings())?.slice(1) ?? [];
@@ -264,37 +282,29 @@ export class Upscaler {
     this.queries?.read.destroy();
   }
 
-  private encodeModel(encoder: GPUCommandEncoder): void {
+  /** Timing each step needs a separate pass per step, which costs a little time itself. */
+  private encodeModel(encoder: GPUCommandEncoder, timed: boolean): void {
     const { groups, width, height } = this.requireFrame();
+    const shared = timed ? undefined : encoder.beginComputePass();
     this.steps.forEach((step, i) => {
       // The head always handles one pixel per invocation.
       const kernel: Kernel = i < this.model.layers.length ? this.kernel : { ...this.kernel, block: [1, 1] };
-      const { workgroup, block } = kernel;
-      const size: [number, number, number] =
-        i < this.model.layers.length && usesWinograd(this.model.layers[i], kernel)
-          ? [Math.ceil(width / (2 * block[0])), Math.ceil(height / (2 * workgroup[1])), 1]
-          : workgroups(splitOutputs(kernel, this.model, i), width, height, groupsOf4(step.outChannels));
-      this.dispatch(encoder, i + 1, this.pipelines[i], groups[i], size);
+      const size = workgroups(splitOutputs(kernel, this.model, i), width, height, groupsOf4(step.outChannels));
+      const pass = shared ?? this.beginPass(encoder, i + 1, true);
+      pass.setPipeline(this.pipelines[i]);
+      pass.setBindGroup(0, groups[i]);
+      pass.dispatchWorkgroups(...size);
+      if (!shared) pass.end();
     });
+    shared?.end();
   }
 
-  private dispatch(
-    encoder: GPUCommandEncoder,
-    index: number,
-    pipeline: GPUComputePipeline,
-    group: GPUBindGroup,
-    size: [number, number, number],
-  ) {
-    const timestampWrites = this.queries && {
-      querySet: this.queries.set,
-      beginningOfPassWriteIndex: index * 2,
-      endOfPassWriteIndex: index * 2 + 1,
-    };
-    const pass = encoder.beginComputePass({ timestampWrites });
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
-    pass.dispatchWorkgroups(...size);
-    pass.end();
+  private beginPass(encoder: GPUCommandEncoder, index: number, timed: boolean): GPUComputePassEncoder {
+    if (!timed || !this.queries) return encoder.beginComputePass();
+    const querySet = this.queries.set;
+    return encoder.beginComputePass({
+      timestampWrites: { querySet, beginningOfPassWriteIndex: index * 2, endOfPassWriteIndex: index * 2 + 1 },
+    });
   }
 
   private resolveQueries(encoder: GPUCommandEncoder): void {
@@ -342,7 +352,7 @@ function createSteps(gpu: Gpu, model: Model, kernel: Kernel): Step[] {
     const { kernel: k, inChannels, outChannels, weightOffset, biasOffset, attention } = layer;
     const raw = data.slice(weightOffset, weightOffset + k ** 2 * inChannels * outChannels);
     const weights = [
-      upload(kernel.naive ? raw : usesWinograd(layer, kernel) ? packWinograd(layer, data) : packWeights(layer, data)),
+      upload(kernel.naive ? raw : packWeights(layer, data)),
       upload(packBias(biasOffset, outChannels, data)),
     ];
     const guide = attention && [

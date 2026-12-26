@@ -14,8 +14,10 @@ export interface Kernel {
   block: [number, number];
   /** Groups of 4 output channels computed together. Left out: all of them. */
   outGroups?: number;
-  /** Use Winograd's algorithm where possible. `block` then counts tiles of 2x2 pixels. */
-  winograd?: boolean;
+  /** Store features in 16 bits but still calculate in 32. */
+  halfStorage?: boolean;
+  /** Store all pixels of one channel group together, instead of all channels of one pixel. */
+  planar?: boolean;
 }
 
 /**
@@ -31,6 +33,27 @@ const lines = <T>(items: T[], line: (item: T) => string) => items.map(line).join
 const LUMA = 'const LUMA = vec3f(0.299, 0.587, 0.114);';
 const INDEX = `fn index(p: vec2i) -> i32 { return (p.y + ${PAD}) * (size.x + ${2 * PAD}) + p.x + ${PAD}; }`;
 
+/** How features are stored: the element type, how to read and write one, and where it is. */
+function storage({ scalar, halfStorage, planar }: Kernel) {
+  const half = halfStorage && scalar === 'f32';
+  return {
+    type: half ? 'vec2u' : `vec4<${scalar}>`,
+    read: (value: string) => (half ? `unhalf(${value})` : value),
+    write: (value: string) => (half ? `half(${value})` : value),
+    /** Address of channel group `g` of a pixel. `pixel` and `g` are expressions. */
+    at: (pixel: string, g: string | number, groups: number) =>
+      planar ? `(${pixel}) + (${g}) * plane` : `(${pixel}) * ${groups} + ${g}`,
+    plane: planar ? `  let plane = (size.x + ${2 * PAD}) * (size.y + ${2 * PAD});` : '',
+    functions: half
+      ? `fn unhalf(v: vec2u) -> vec4f { return vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }
+fn half(v: vec4f) -> vec2u { return vec2u(pack2x16float(v.xy), pack2x16float(v.zw)); }`
+      : '',
+  };
+}
+
+/** Bytes of one group of 4 channels. */
+export const groupBytes = ({ scalar, halfStorage }: Kernel) => (scalar === 'f16' || halfStorage ? 8 : 16);
+
 /** Dispatch size for a pass that covers the whole image. */
 export function workgroups(kernel: Kernel, width: number, height: number, outGroups = 1): [number, number, number] {
   const { workgroup, block } = kernel;
@@ -43,118 +66,7 @@ export function workgroups(kernel: Kernel, width: number, height: number, outGro
 
 /** Features are stored as [y][x][channel], with channels padded to a multiple of 4. */
 export function convShader(layer: ConvLayer, kernel: Kernel): string {
-  if (kernel.naive) return naiveConv(layer);
-  return usesWinograd(layer, kernel) ? winogradConv(layer, kernel) : packedConv(layer, kernel);
-}
-
-export const usesWinograd = ({ kernel, outChannels }: ConvLayer, tuning: Kernel) =>
-  Boolean(tuning.winograd) && kernel === 3 && groupsOf4(outChannels) % 4 === 0;
-
-/**
- * Winograd F(2x2, 3x3): a 2x2 tile of output needs 16 products per channel pair instead of 36.
- *
- * Invocation x of a workgroup handles one of the 16 products for `block[0]` neighbouring tiles.
- * Each needs only 4 input pixels, added or subtracted. The products go to workgroup memory, and
- * after a barrier the same invocations combine them into output pixels.
- */
-function winogradConv({ inChannels, outChannels, relu, attention }: ConvLayer, tuning: Kernel): string {
-  const S = tuning.scalar;
-  const V = `vec4<${S}>`;
-  const inGroups = groupsOf4(inChannels);
-  const outGroups = groupsOf4(outChannels);
-  const tiles = range(tuning.block[0]);
-  const rows = tuning.workgroup[1];
-  const groups = range(outGroups);
-  const own = range(outGroups / 4);
-  const perTile = 16 * outGroups;
-  const product = (tile: string, y: number, x: number, g: string) =>
-    `products[(${tile}) * ${perTile} + ${(y * 4 + x) * outGroups} + ${g}]`;
-  // Output pixel 0 adds products 0, 1, 2 of its row or column; pixel 1 is product 1 - 2 - 3.
-  const combine = (tile: string, g: string) => {
-    const row = (y: number) =>
-      `select(${product(tile, y, 0, g)} + ${product(tile, y, 1, g)} + ${product(tile, y, 2, g)}, ` +
-      `${product(tile, y, 1, g)} - ${product(tile, y, 2, g)} - ${product(tile, y, 3, g)}, right)`;
-    return `select(${row(0)} + ${row(1)} + ${row(2)}, ${row(1)} - ${row(2)} - ${row(3)}, low)`;
-  };
-  return /* wgsl */ `${header(tuning)}
-@group(0) @binding(0) var<uniform> size: vec2i;
-@group(0) @binding(1) var<storage, read> src: array<${V}>;
-@group(0) @binding(2) var<storage, read_write> dst: array<${V}>;
-@group(0) @binding(3) var<storage, read> weights: array<mat4x4<${S}>>;
-@group(0) @binding(4) var<storage, read> bias: array<${V}>;
-${
-  attention
-    ? `@group(0) @binding(5) var<storage, read> skip: array<${V}>;
-@group(0) @binding(6) var<storage, read> guide: array<mat4x4<${S}>>;
-@group(0) @binding(7) var<storage, read> guide_bias: array<${V}>;
-var<workgroup> sums: array<${V}, ${tiles.length * rows * 4 * outGroups}>;`
-    : ''
-}
-var<workgroup> products: array<${V}, ${tiles.length * rows * perTile}>;
-${INDEX}
-
-// The two input positions each product reads along one axis, and the sign of the second.
-const FIRST = array(0, 1, 2, 1);
-const SECOND = array(2, 2, 1, 3);
-const SIGN = array<${S}, 4>(-1, 1, -1, -1);
-
-@compute @workgroup_size(16, ${rows})
-fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {
-  let corner = vec2i(group.xy) * vec2i(${2 * tiles.length}, ${2 * rows}) + vec2i(0, 2 * i32(local.y));
-  let part = i32(local.x);
-  let fx = part % 4;
-  let fy = part / 4;
-  let x0 = FIRST[fx];
-  let x1 = SECOND[fx];
-  let y0 = FIRST[fy];
-  let y1 = SECOND[fy];
-  let sx = SIGN[fx];
-  let sy = SIGN[fy];
-  let row = i32(local.y) * ${tiles.length};
-${lines(tiles, (t) => `  let o${t} = corner + vec2i(${2 * t - 1}, -1);
-  let a${t} = index(o${t} + vec2i(x0, y0)) * ${inGroups};
-  let b${t} = index(o${t} + vec2i(x1, y0)) * ${inGroups};
-  let c${t} = index(o${t} + vec2i(x0, y1)) * ${inGroups};
-  let d${t} = index(o${t} + vec2i(x1, y1)) * ${inGroups};
-${lines(groups, (g) => `  var s${t}_${g} = ${V}(0);`)}`)}
-  for (var i = 0; i < ${inGroups}; i++) {
-    let w = (part * ${inGroups} + i) * ${outGroups};
-${lines(tiles, (t) => `    let v${t} = src[a${t} + i] + sx * src[b${t} + i] + sy * (src[c${t} + i] + sx * src[d${t} + i]);`)}
-${lines(groups, (g) => `    let w${g} = weights[w + ${g}]; ${tiles.map((t) => `s${t}_${g} += w${g} * v${t};`).join(' ')}`)}
-  }
-${lines(tiles, (t) => lines(groups, (g) => `  products[(row + ${t}) * ${perTile} + part * ${outGroups} + ${g}] = s${t}_${g};`))}
-  workgroupBarrier();
-
-  let right = fx % 2 == 1;
-  let low = fx / 2 == 1;
-  let offset = vec2i(fx % 2, fx / 2);
-  let first = fy * ${own.length};
-${lines(tiles, (t) =>
-  lines(own, (g) => `  let r${t}_${g} = bias[first + ${g}] + ${combine(`row + ${t}`, `first + ${g}`)};`),
-)}
-${
-  attention
-    ? `${lines(tiles, (t) => lines(own, (g) => `  sums[((row + ${t}) * 4 + fx) * ${outGroups} + first + ${g}] = r${t}_${g};`))}
-  workgroupBarrier();`
-    : ''
-}
-${lines(tiles, (t) => {
-  const guided = (g: number) =>
-    `guide_bias[first + ${g}] + ${groups.map((i) => `guide[${i * outGroups} + first + ${g}] * f${i}`).join(' + ')}`;
-  return `  {
-    let p = corner + offset + vec2i(${2 * t}, 0);
-    if (all(p < size)) {
-      let at = index(p) * ${outGroups} + first;
-${attention ? lines(groups, (i) => `      let f${i} = sums[((row + ${t}) * 4 + fx) * ${outGroups} + ${i}];`) : ''}
-${lines(own, (g) =>
-  attention
-    ? `      dst[at + ${g}] = (r${t}_${g} + skip[at + ${g}]) * (${guided(g)});`
-    : `      dst[at + ${g}] = ${relu ? `max(r${t}_${g}, ${V}(0))` : `r${t}_${g}`};`,
-)}
-    }
-  }`;
-})}
-}`;
+  return kernel.naive ? naiveConv(layer) : packedConv(layer, kernel);
 }
 
 function naiveConv({ kernel, inChannels, outChannels, relu }: ConvLayer): string {
@@ -190,9 +102,12 @@ function packedConv(layer: ConvLayer, tuning: Kernel): string {
   const { kernel, inChannels, outChannels, relu, attention } = layer;
   const S = tuning.scalar;
   const V = `vec4<${S}>`;
+  const store = storage(tuning);
   const [bw, bh] = tuning.block;
   const pad = kernel >> 1;
   const single = inChannels === 1;
+  // The input image is always stored as is: one value per pixel, or one vec4 for color.
+  const plain = inChannels <= 4;
   const inGroups = single ? 1 : groupsOf4(inChannels);
   const total = groupsOf4(outChannels);
   const outGroups = Math.min(tuning.outGroups ?? total, total);
@@ -220,31 +135,37 @@ function packedConv(layer: ConvLayer, tuning: Kernel): string {
     const at = `at${p.id}`;
     const guide = (g: number) =>
       `guide_bias[${g}] + ${groups.map((i) => `guide[${i * total + g}] * ${value(i)}`).join(' + ')}`;
-    const store = (g: number) => {
-      if (attention) return `    dst[${at} + ${g}] = (${value(g)} + skip[${at} + ${g}]) * (${guide(g)});`;
-      return `    dst[${at} + ${g}${outGroups < total ? ' + first' : ''}] = ${relu ? `max(${value(g)}, ${V}(0))` : value(g)};`;
+    const save = (g: number) => {
+      const address = store.at(at, outGroups < total ? `first + ${g}` : g, total);
+      const result = attention
+        ? `(${value(g)} + ${store.read(`skip[${address}]`)}) * (${guide(g)})`
+        : relu
+          ? `max(${value(g)}, ${V}(0))`
+          : value(g);
+      return `    dst[${address}] = ${store.write(result)};`;
     };
     const inside = p.x || p.y ? `all(p + vec2i(${p.x}, ${p.y}) < size)` : 'true';
     return `  if (${inside}) {
-    let ${at} = index(p + vec2i(${p.x}, ${p.y})) * ${total};
-${lines(groups, store)}
+    let ${at} = index(p + vec2i(${p.x}, ${p.y}));
+${lines(groups, save)}
   }`;
   });
 
   return /* wgsl */ `${header(tuning)}
 @group(0) @binding(0) var<uniform> size: vec2i;
-@group(0) @binding(1) var<storage, read> src: array<${single ? S : V}>;
-@group(0) @binding(2) var<storage, read_write> dst: array<${V}>;
+@group(0) @binding(1) var<storage, read> src: array<${plain ? (single ? S : V) : store.type}>;
+@group(0) @binding(2) var<storage, read_write> dst: array<${store.type}>;
 @group(0) @binding(3) var<storage, read> weights: array<${single ? V : `mat4x4<${S}>`}>;
 @group(0) @binding(4) var<storage, read> bias: array<${V}>;
 ${
   attention
-    ? `@group(0) @binding(5) var<storage, read> skip: array<${V}>;
+    ? `@group(0) @binding(5) var<storage, read> skip: array<${store.type}>;
 @group(0) @binding(6) var<storage, read> guide: array<mat4x4<${S}>>;
 @group(0) @binding(7) var<storage, read> guide_bias: array<${V}>;`
     : ''
 }
 ${INDEX}
+${store.functions}
 
 @compute @workgroup_size(${tuning.workgroup.join(', ')})
 fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -252,11 +173,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (any(p >= size)) { return; }
 ${outGroups < total ? `  let first = i32(id.z) * ${outGroups};` : ''}
 ${lines(sums, ({ g, name }) => `  var ${name} = bias[${outGroups < total ? 'first + ' : ''}${g}];`)}
-  let corner = index(p - ${pad}) * ${inGroups};
-  let row = (size.x + ${2 * PAD}) * ${inGroups};
+  let corner = index(p - ${pad});
+  let row = size.x + ${2 * PAD};
+${store.plane}
   for (var i = 0; i < ${inGroups}; i++) {
     let w = i * ${kernel * kernel * total}${outGroups < total ? ' + first' : ''};
-${lines(reach, ({ x, y, name }) => `    let ${name} = src[corner + ${y} * row + ${x * inGroups} + i];`)}
+${lines(reach, ({ x, y, name }) => {
+  const value = `src[${plain ? `corner + ${y} * row + ${x}` : store.at(`corner + ${y} * row + ${x}`, 'i', inGroups)}]`;
+  return `    let ${name} = ${plain ? value : store.read(value)};`;
+})}
 ${taps.join('\n')}
   }
 ${finish.join('\n')}
@@ -266,22 +191,25 @@ ${finish.join('\n')}
 /** The SPANV2 ending: 5x5 over the input colors, plus 3x3 depthwise and 1x1 over the features. */
 export function headShader({ inChannels, outChannels }: HeadLayer, kernel: Kernel): string {
   const S = kernel.scalar;
+  const store = storage(kernel);
   const inGroups = range(groupsOf4(inChannels));
   const outGroups = range(groupsOf4(outChannels));
   return /* wgsl */ `${header(kernel)}
 @group(0) @binding(0) var<uniform> size: vec2i;
-@group(0) @binding(1) var<storage, read> src: array<vec4<${S}>>;
+@group(0) @binding(1) var<storage, read> src: array<${store.type}>;
 @group(0) @binding(2) var<storage, read_write> dst: array<vec4<${S}>>;
 @group(0) @binding(3) var<storage, read> pixels: array<vec4<${S}>>;
 @group(0) @binding(4) var<storage, read> pixel_weights: array<mat4x4<${S}>>;
 @group(0) @binding(5) var<storage, read> depth_weights: array<vec4<${S}>>;
 @group(0) @binding(6) var<storage, read> point_weights: array<mat4x4<${S}>>;
 ${INDEX}
+${store.functions}
 
 @compute @workgroup_size(${kernel.workgroup.join(', ')})
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = vec2i(id.xy);
   if (any(p >= size)) { return; }
+${store.plane}
 ${lines(outGroups, (g) => `  var s${g} = vec4<${S}>(0);`)}
   for (var tap = 0; tap < 25; tap++) {
     let color = pixels[index(p + vec2i(tap % 5, tap / 5) - 2)];
@@ -289,8 +217,8 @@ ${lines(outGroups, (g) => `    s${g} += pixel_weights[tap * ${outGroups.length} 
   }
 ${lines(inGroups, (g) => `  var f${g} = vec4<${S}>(0);`)}
   for (var tap = 0; tap < 9; tap++) {
-    let at = index(p + vec2i(tap % 3, tap / 3) - 1) * ${inGroups.length};
-${lines(inGroups, (g) => `    f${g} += depth_weights[tap * ${inGroups.length} + ${g}] * src[at + ${g}];`)}
+    let at = index(p + vec2i(tap % 3, tap / 3) - 1);
+${lines(inGroups, (g) => `    f${g} += depth_weights[tap * ${inGroups.length} + ${g}] * ${store.read(`src[${store.at('at', g, inGroups.length)}]`)};`)}
   }
   let at = index(p) * ${outGroups.length};
 ${lines(

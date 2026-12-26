@@ -28,32 +28,6 @@ export function packWeights(layer: Shape, data: Float32Array): Float32Array<Arra
   return packed;
 }
 
-const WINOGRAD = [
-  [1, 0, 0],
-  [0.5, 0.5, 0.5],
-  [0.5, -0.5, 0.5],
-  [0, 0, 1],
-];
-
-/** 3x3 weights turned into the 16 products of Winograd F(2x2, 3x3), as [product][input group][output group]. */
-export function packWinograd(layer: Shape, data: Float32Array): Float32Array<ArrayBuffer> {
-  const { inChannels, outChannels, weightOffset } = layer;
-  const [inGroups, outGroups] = [groupsOf4(inChannels), groupsOf4(outChannels)];
-  const packed = new Float32Array(16 * inGroups * outGroups * 16);
-  for (let o = 0; o < outChannels; o++) {
-    for (let i = 0; i < inChannels; i++) {
-      const at = weightOffset + (o * inChannels + i) * 9;
-      for (let part = 0; part < 16; part++) {
-        const [row, column] = [WINOGRAD[part >> 2], WINOGRAD[part & 3]];
-        let sum = 0;
-        for (let k = 0; k < 9; k++) sum += row[Math.floor(k / 3)] * column[k % 3] * data[at + k];
-        packed[(((part * inGroups + (i >> 2)) * outGroups + (o >> 2)) * 4 + (i & 3)) * 4 + (o & 3)] = sum;
-      }
-    }
-  }
-  return packed;
-}
-
 /** Pad to a multiple of 4 values, so the shader can read vec4s. */
 export function packBias(offset: number, channels: number, data: Float32Array): Float32Array<ArrayBuffer> {
   const packed = new Float32Array(groupsOf4(channels) * 4);

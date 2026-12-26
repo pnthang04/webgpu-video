@@ -69,7 +69,7 @@ async function start(): Promise<void> {
       $('stage').style.aspectRatio = `${width} / ${height}`;
       $('size').textContent = `${width}×${height} → ${canvas.width}×${canvas.height}`;
     }
-    upscaler.process(video);
+    upscaler.process(video, true);
     hasResult = true;
     draw();
     inFlight++;
