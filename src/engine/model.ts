@@ -46,6 +46,10 @@ export async function loadModel(baseUrl: string): Promise<Model> {
 /** Numbers per input pixel: 1 for brightness, 3 for color. */
 export const inputChannels = (model: Model) => model.layers[0].inChannels;
 
+/** How many pixels away an input pixel can still change the output. */
+export const reach = ({ layers, head }: Pick<Model, 'layers' | 'head'>) =>
+  layers.reduce((sum, layer) => sum + (layer.kernel >> 1), 0) + (head ? 1 : 0);
+
 /** Multiply-accumulate operations needed for one input pixel. */
 export function macsPerPixel({ layers, head }: Model): number {
   const convs = layers.reduce(

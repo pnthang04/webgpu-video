@@ -99,7 +99,7 @@ async function start(video: HTMLVideoElement, onLost: (reason: string) => void):
       if (video.paused) return runner.isLive ? `Đã làm nét khung hình ${size}` : 'Đang tạm dừng';
       if (runner.isLive) {
         const ms = runner.timings.reduce((sum, value) => sum + value, 0);
-        return `Đang làm nét ${size}, ${runner.fps} fps${ms ? `, GPU ${ms.toFixed(0)} ms` : ''}`;
+        return `Đang làm nét ${size}, ${runner.fps} fps${ms ? `, GPU ${ms.toFixed(0)} ms, tính lại ${Math.round(runner.recomputed * 100)}% hình` : ''}`;
       }
       return runner.controller.hasFailed ? 'Đang phát bản gốc vì GPU chưa kịp. Sẽ tự thử lại' : 'Đang đo tốc độ GPU…';
     },

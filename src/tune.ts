@@ -1,4 +1,4 @@
-import { checkError } from './check';
+import { checkError, checkSparse } from './check';
 import { inputChannels, loadModel } from './engine/model';
 import type { Kernel } from './engine/shaders';
 import { openGpu, Upscaler } from './engine/upscaler';
@@ -11,7 +11,7 @@ import { probe } from './probe';
  *   node scripts/bench.mjs --url 'http://127.0.0.1:5199/tune.html#kernels=f32_8x8_2x2,f32_8x8_1x1_4'
  *
  * A kernel is written as precision, workgroup size and pixels per invocation, optionally followed by
- * output groups per invocation, "half" and "planar".
+ * output groups per invocation, "half", "planar" and "sparse".
  */
 const KERNELS = ['f32', 'f16'].flatMap((s) => ['1x1', '2x1', '2x2'].map((block) => `${s}_8x8_${block}`));
 
@@ -25,6 +25,7 @@ function parseKernel(text: string): Kernel {
     outGroups: options.map(Number).find(Boolean),
     halfStorage: options.includes('half'),
     planar: options.includes('planar'),
+    sparse: options.includes('sparse'),
   };
 }
 
@@ -32,14 +33,14 @@ const median = (values: number[]) => values.sort((a, b) => a - b)[values.length 
 
 /**
  * Compare every shader on the site with ONNX Runtime and fail when one is off. Speed does not matter
- * here, so this also runs on a software GPU: see the CI workflow.
+ * here, so this also runs on a software GPU: see the CI workflow. `#check` alone checks every model.
  */
-async function checkShaders(): Promise<string> {
+async function checkShaders(models: string[]): Promise<string> {
   const gpu = await openGpu();
   let gpuError = '';
   gpu.device.addEventListener('uncapturederror', (event) => (gpuError ||= event.error.message));
   const rows = [];
-  for (const name of ['espcn-x3', 'spanv2-x4', 'spanv2h-x4']) {
+  for (const name of models) {
     const model = await loadModel(`./models/${name}`);
     for (const [label, kernel] of Object.entries({ 'Bản đơn giản': NAIVE, ...SHIPPED })) {
       if (kernel.naive && model.head) continue; // Only written for plain convolutions.
@@ -48,6 +49,11 @@ async function checkShaders(): Promise<string> {
       // Random noise is the worst case for 16-bit storage. On real video it makes no visible difference.
       const limit = upscaler.kernel.halfStorage ? 0.02 : 1e-4;
       rows.push({ model: name, kernel: label, error, limit, ok: error <= limit });
+      if (upscaler.kernel.sparse) {
+        const { error, recomputed } = await checkSparse(upscaler);
+        const isPartial = !gpu.hasTimestamps || recomputed < 1;
+        rows.push({ model: name, kernel: 'Chỉ vùng thay đổi', error, limit: 0, recomputed, ok: error === 0 && isPartial });
+      }
       upscaler.destroy();
     }
   }
@@ -59,7 +65,9 @@ async function checkShaders(): Promise<string> {
 
 async function runBenchmark(): Promise<string> {
   const options = new URLSearchParams(location.hash.slice(1));
-  if (options.has('check')) return checkShaders();
+  if (options.has('check')) {
+    return checkShaders(options.get('check') ? options.get('check')!.split(',') : ['espcn-x3', 'spanv2-x4', 'spanv2h-x4']);
+  }
   const name = options.get('model') ?? 'spanv2-x4';
   const size = (options.get('size') ?? '480x270').split('x').map(Number) as [number, number];
   const rounds = Number(options.get('rounds') ?? 5);

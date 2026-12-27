@@ -71,6 +71,39 @@ Chạy lại: `node scripts/bench.mjs --url "http://127.0.0.1:5199/playback-test
 - Trung vị che mất việc có hai trạng thái. Phải xem cả chuỗi theo thời gian.
 - Đừng sửa code khi đang đo: server dev tự nạp lại trang và làm hỏng một vòng. Vòng đó đã bị bỏ.
 
+## Chỉ tính lại vùng thay đổi
+
+**Đo trước khi làm.** Bao nhiêu phần hình thực sự đổi giữa hai khung, sau khi đã nén H.264 và cộng cả phần lề model cần?
+
+| Video 360p | Phải tính lại, so bằng nhau tuyệt đối | Cho phép lệch 4/255 |
+|---|---:|---:|
+| Code đang gõ | 6% | 2% |
+| Code, cuộn trang, webcam ở góc | 18-20% | 14-15% |
+| Phim | 99% | 98% |
+
+Mình từng lo vết nén làm vùng đứng yên vẫn đổi nhẹ. Thực tế thì không: x264 chép nguyên các khối không đổi. So tuyệt đối đã đủ lợi, nên không cần ngưỡng, và chất lượng không giảm chút nào.
+
+**Lề phải rộng bao nhiêu?** Model có 15 lớp 3×3 và một lớp cuối, nên một điểm ảnh ảnh hưởng tới kết quả cách nó 16 điểm. Kết quả trung gian của khung trước đã bị ghi đè, nên các lớp trong cần thêm 16 điểm nữa. Bước kiểm tra shader so với tính cả hình và đòi sai số đúng bằng 0. Cố tình bớt lề đi 8 điểm thì nó báo lỗi ngay.
+
+**Bản đầu làm phim chậm đi.** Khi cả hình thay đổi, thời gian tăng từ 30 lên 35 ms, đủ để phim 360p mất mốc 30 fps.
+
+| Bản | 640×360, cả hình thay đổi |
+|---|---:|
+| Không có tính năng này | 30,0 ms |
+| Lập danh sách ô, `dispatchWorkgroupsIndirect` | 35,2 ms |
+| Thêm bản shader cũ để GPU tự chọn, vẫn dùng indirect | 36,0 ms |
+| Gọi đủ mọi nhóm, ô không đổi thì thoát ngay | 26,9-29,5 ms |
+
+- Mình đoán các ô trong danh sách bị xáo trộn làm GPU đọc bộ nhớ kém hiệu quả. **Sai:** bản thứ hai chạy đúng shader cũ, theo đúng thứ tự cũ, mà vẫn chậm.
+- Điểm chung của hai bản chậm là lệnh indirect. Mỗi lớp ở giữa tốn thêm khoảng 0,4 ms. Bỏ nó đi thì hết.
+- Chưa rõ: vì sao lệnh indirect tốn vậy, và vì sao bản cuối có lúc nhanh hơn cả bản gốc. Kết quả đã được so ở 640×360 và 854×480: không giá trị nào khác.
+
+**Phát thật,** clip màn hình 480p: mất 22-23% khung khi tính cả hình, 0,4-2,1% khi chỉ tính vùng thay đổi. Phim thì như nhau. Lúc đổi trang, cả hình phải tính lại trong khoảng 48 ms, nên có thể mất một khung.
+
+Clip trên là mình dựng, nên thử thêm một khóa học Python thật trên YouTube bằng extension: ở 480p phải tính lại 19-20% hình, 16-18 ms mỗi khung, 30 fps trong 20 giây. Hình nén AV1 của YouTube cũng giữ nguyên các vùng đứng yên.
+
+Số liệu gốc: [sparse-rx-5500m.json](benchmarks/sparse-rx-5500m.json). Chạy lại: `scripts/make_screencast.py`, rồi `node scripts/bench.mjs --url "http://127.0.0.1:5199/playback-test.html#seed=1&decoder=cpu&sparse=0,1&copyMb=128&clip=/data/screencast-480.mp4"`.
+
 ## Cái gì không giúp
 
 Đo ở 480×270, bản so sánh mất 20,4-20,7 ms.

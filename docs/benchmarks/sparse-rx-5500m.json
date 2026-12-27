@@ -1,0 +1,22 @@
+{"gpu":"amd rdna-1","date":"2026-12-27","rows":[
+{"clip": "screencast-480", "seed": 3, "decoder": "cpu", "copyMb": 0, "sparse": 0, "medianMs": 45.2, "p95Ms": 45.2, "recomputed": 1, "lostShare": 0.275, "measured": 66},
+{"clip": "screencast-480", "seed": 3, "decoder": "cpu", "copyMb": 0, "sparse": 1, "medianMs": 18.5, "p95Ms": 23.5, "recomputed": 0.16, "lostShare": 0.004, "measured": 176},
+{"clip": "screencast-480", "seed": 3, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 40.2, "p95Ms": 40.2, "recomputed": 1, "lostShare": 0.226, "measured": 72},
+{"clip": "screencast-480", "seed": 3, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 17.4, "p95Ms": 22.7, "recomputed": 0.161, "lostShare": 0.004, "measured": 178},
+{"clip": "screencast-360", "seed": 3, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 24.9, "p95Ms": 31.3, "recomputed": 1, "lostShare": 0, "measured": 142},
+{"clip": "screencast-360", "seed": 3, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 16.2, "p95Ms": 21.2, "recomputed": 0.235, "lostShare": 0.017, "measured": 180},
+{"clip": "big-buck-bunny-360p", "seed": 3, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 24.9, "p95Ms": 34.8, "recomputed": 1, "lostShare": 0.004, "measured": 139},
+{"clip": "big-buck-bunny-360p", "seed": 3, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 25.4, "p95Ms": 33.4, "recomputed": 0.987, "lostShare": 0.017, "measured": 134},
+{"clip": "screencast-480", "seed": 1, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 17.6, "p95Ms": 21.7, "recomputed": 0.162, "lostShare": 0.021, "measured": 180},
+{"clip": "screencast-480", "seed": 1, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 40.2, "p95Ms": 40.4, "recomputed": 1, "lostShare": 0.221, "measured": 72},
+{"clip": "screencast-480", "seed": 2, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 17.5, "p95Ms": 21.8, "recomputed": 0.16, "lostShare": 0.017, "measured": 179},
+{"clip": "screencast-480", "seed": 2, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 40.2, "p95Ms": 40.3, "recomputed": 1, "lostShare": 0.217, "measured": 72},
+{"clip": "big-buck-bunny-360p", "seed": 1, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 25.4, "p95Ms": 33.4, "recomputed": 0.985, "lostShare": 0.017, "measured": 131},
+{"clip": "big-buck-bunny-360p", "seed": 1, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 24.8, "p95Ms": 34, "recomputed": 1, "lostShare": 0, "measured": 136},
+{"clip": "big-buck-bunny-360p", "seed": 2, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 25.6, "p95Ms": 33.2, "recomputed": 0.986, "lostShare": 0.017, "measured": 139},
+{"clip": "big-buck-bunny-360p", "seed": 2, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 25.1, "p95Ms": 34, "recomputed": 1, "lostShare": 0, "measured": 133},
+{"clip": "screencast-480", "seed": 30000, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 40.2, "p95Ms": 40.2, "recomputed": 1, "lostShare": 0.229, "measured": 72},
+{"clip": "screencast-480", "seed": 30000, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 17.5, "p95Ms": 22.5, "recomputed": 0.161, "lostShare": 0.004, "measured": 180},
+{"clip": "big-buck-bunny-360p", "seed": 30000, "decoder": "cpu", "copyMb": 128, "sparse": 0, "medianMs": 25.3, "p95Ms": 33.3, "recomputed": 1, "lostShare": 0.017, "measured": 135},
+{"clip": "big-buck-bunny-360p", "seed": 30000, "decoder": "cpu", "copyMb": 128, "sparse": 1, "medianMs": 25.4, "p95Ms": 33.2, "recomputed": 0.99, "lostShare": 0, "measured": 129}
+]}

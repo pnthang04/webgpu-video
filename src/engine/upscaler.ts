@@ -1,5 +1,7 @@
-import { inputChannels, type Model } from './model';
+import { inputChannels, type Model, reach } from './model';
 import {
+  CELL,
+  cellsShader,
   convShader,
   groupBytes,
   headShader,
@@ -58,6 +60,19 @@ interface Frame {
   view: GPUBuffer;
   groups: GPUBindGroup[];
   presentGroup: GPUBindGroup;
+  cells?: Cells;
+}
+
+/** Which parts of the picture to recompute. See `cellsShader`. */
+interface Cells {
+  columns: number;
+  rows: number;
+  /** Changes since the last run of the model. */
+  changed: GPUBuffer;
+  marks: GPUBuffer;
+  /** How many cells are marked. */
+  marked: GPUBuffer;
+  group: GPUBindGroup;
 }
 
 /** One compute pass of the model. */
@@ -77,11 +92,13 @@ export class Upscaler {
   private readonly queries?: { set: GPUQuerySet; resolve: GPUBuffer; read: GPUBuffer };
   private readonly busywork?: { copies: number; source: GPUBuffer; target: GPUBuffer };
   private frame?: Frame;
+  /** Share of the picture that went through the layers in the latest measured frame. */
+  recomputed = 1;
 
   /** Compile the shaders, all at once and off the main thread, since the driver may need seconds. */
   static async create(gpu: Gpu, model: Model, tuning: Kernel): Promise<Upscaler> {
     // Without a head, the last features are the image itself and are kept as they are.
-    const kernel: Kernel = model.head ? tuning : { ...tuning, halfStorage: false, planar: false };
+    const kernel: Kernel = model.head ? tuning : { ...tuning, halfStorage: false, planar: false, sparse: false };
     const { device } = gpu;
     const color = inputChannels(model) === 3;
     // Many layers have the same shape and so the same shader. Compiling is slow, so do it once each.
@@ -98,7 +115,8 @@ export class Upscaler {
     };
     const module = device.createShaderModule({ code: presentShader(kernel, model.scale, color) });
     const steps = createSteps(gpu, model, kernel);
-    const [present, prepare, ...pipelines] = await Promise.all([
+    const [markCells, present, prepare, ...pipelines] = await Promise.all([
+      kernel.sparse ? compute(cellsShader(reach(model))) : undefined,
       device.createRenderPipelineAsync({
         layout: 'auto',
         vertex: { module },
@@ -107,7 +125,7 @@ export class Upscaler {
       compute(prepareShader(kernel, color)),
       ...steps.map((step) => compute(step.code)),
     ]);
-    return new Upscaler(gpu, model, kernel, present, prepare, steps, pipelines);
+    return new Upscaler(gpu, model, kernel, present, prepare, steps, pipelines, markCells);
   }
 
   private constructor(
@@ -118,6 +136,7 @@ export class Upscaler {
     private readonly prepare: GPUComputePipeline,
     private readonly steps: Step[],
     private readonly pipelines: GPUComputePipeline[],
+    private readonly markCells?: GPUComputePipeline,
   ) {
     const { device } = gpu;
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
@@ -132,7 +151,7 @@ export class Upscaler {
       this.queries = {
         set: device.createQuerySet({ type: 'timestamp', count }),
         resolve: device.createBuffer({ size: count * 8, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
-        read: device.createBuffer({ size: count * 8, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
+        read: device.createBuffer({ size: count * 8 + 8, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
       };
     }
   }
@@ -162,18 +181,38 @@ export class Upscaler {
       format: 'rgba8unorm',
       usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
     });
+    const cells = this.markCells && this.createCells(this.markCells, width, height, view);
     const groups = this.steps.map((step, i) => {
       const used = [features[i - 1] ?? pixels, features[i], ...step.extra({ pixels, features })];
+      if (cells) used.push(cells.marks);
       return this.bind(this.pipelines[i], [{ buffer: view, size: 8 }, ...used.map((buffer) => ({ buffer }))]);
     });
     const last = features[features.length - 1];
     const presentGroup = this.bind(this.present, [{ buffer: view }, small.createView(), this.sampler, { buffer: last }]);
-    this.frame = { width, height, small, pixels, features, view, groups, presentGroup };
+    this.frame = { width, height, small, pixels, features, view, groups, presentGroup, cells };
+    this.markAllChanged();
+  }
+
+  private createCells(pipeline: GPUComputePipeline, width: number, height: number, view: GPUBuffer): Cells {
+    const [columns, rows] = [Math.ceil(width / CELL[0]), Math.ceil(height / CELL[1])];
+    const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+    const [changed, marks, marked] = [columns * rows, columns * rows, 1].map((count) =>
+      this.gpu.device.createBuffer({ size: count * 4, usage }),
+    );
+    const used = [changed, marks, marked].map((buffer) => ({ buffer }));
+    const group = this.bind(pipeline, [{ buffer: view, size: 8 }, ...used]);
+    return { columns, rows, changed, marks, marked, group };
+  }
+
+  /** Make the next run recompute the whole picture. */
+  private markAllChanged(): void {
+    const cells = this.frame?.cells;
+    if (cells) this.gpu.device.queue.writeBuffer(cells.changed, 0, new Uint32Array(cells.columns * cells.rows).fill(1));
   }
 
   /**
    * Process one video frame. Draw it afterwards with `draw`. Without `runModel` only the plain side
-   * is updated. `measure` makes `readTimings` work.
+   * is updated, and what changed is remembered for the next run. `measure` makes `readTimings` work.
    */
   process(source: HTMLVideoElement | VideoFrame, { runModel = true, measure = false } = {}): void {
     const frame = this.requireFrame();
@@ -187,6 +226,7 @@ export class Upscaler {
       this.sampler,
       frame.small.createView(),
       { buffer: frame.pixels },
+      ...(frame.cells ? [{ buffer: frame.cells.changed }] : []),
     ]);
     const timed = measure && runModel && this.queries?.read.mapState === 'unmapped';
     const pass = this.beginPass(encoder, 0, timed);
@@ -228,8 +268,11 @@ export class Upscaler {
     } catch {
       return null; // The upscaler was destroyed while waiting.
     }
-    const ticks = new BigUint64Array(read.getMappedRange().slice(0));
+    const bytes = read.getMappedRange().slice(0);
     read.unmap();
+    const ticks = new BigUint64Array(bytes);
+    const cells = this.frame?.cells;
+    if (cells) this.recomputed = new Uint32Array(bytes)[this.passNames.length * 4] / (cells.columns * cells.rows);
     return this.passNames.map((_, i) => Number(ticks[i * 2 + 1] - ticks[i * 2]) / 1e6);
   }
 
@@ -249,8 +292,9 @@ export class Upscaler {
     this.repeatModel();
   }
 
-  /** Run the model again on the image already on the GPU. */
+  /** Run the model again on the image already on the GPU, all of it. */
   repeatModel(): void {
+    this.markAllChanged();
     const encoder = this.gpu.device.createCommandEncoder();
     this.encodeModel(encoder, false);
     this.gpu.device.queue.submit([encoder.finish()]);
@@ -274,6 +318,7 @@ export class Upscaler {
   /** Run the model once and return the GPU milliseconds of each of its passes, or [] when not available. */
   async timeModel(): Promise<number[]> {
     if (!this.queries) return [];
+    this.markAllChanged();
     const encoder = this.gpu.device.createCommandEncoder();
     this.encodeModel(encoder, true);
     this.resolveQueries(encoder);
@@ -319,7 +364,8 @@ export class Upscaler {
 
   /** Timing each step needs a separate pass per step, which costs a little time itself. */
   private encodeModel(encoder: GPUCommandEncoder, timed: boolean): void {
-    const { groups, width, height } = this.requireFrame();
+    const { groups, width, height, cells } = this.requireFrame();
+    if (cells) this.encodeCells(encoder, cells);
     const shared = timed ? undefined : encoder.beginComputePass();
     this.steps.forEach((step, i) => {
       // The head always handles one pixel per invocation.
@@ -334,6 +380,17 @@ export class Upscaler {
     shared?.end();
   }
 
+  /** Turn the changes since the last run into marks on the cells to compute, and forget them. */
+  private encodeCells(encoder: GPUCommandEncoder, { columns, rows, changed, marked, group }: Cells): void {
+    encoder.clearBuffer(marked);
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(this.markCells!);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(Math.ceil(columns / 8), Math.ceil(rows / 8));
+    pass.end();
+    encoder.clearBuffer(changed);
+  }
+
   private beginPass(encoder: GPUCommandEncoder, index: number, timed: boolean): GPUComputePassEncoder {
     if (!timed || !this.queries) return encoder.beginComputePass();
     const querySet = this.queries.set;
@@ -345,7 +402,9 @@ export class Upscaler {
   private resolveQueries(encoder: GPUCommandEncoder): void {
     const { set, resolve, read } = this.queries!;
     encoder.resolveQuerySet(set, 0, set.count, resolve, 0);
-    encoder.copyBufferToBuffer(resolve, 0, read, 0, read.size);
+    encoder.copyBufferToBuffer(resolve, 0, read, 0, resolve.size);
+    const marked = this.frame?.cells?.marked;
+    if (marked) encoder.copyBufferToBuffer(marked, 0, read, resolve.size, 4);
   }
 
   private bind(pipeline: GPUComputePipeline | GPURenderPipeline, resources: GPUBindingResource[]): GPUBindGroup {
@@ -363,8 +422,9 @@ export class Upscaler {
   /** Free the image buffers. `resize` creates them again. */
   release(): void {
     if (!this.frame) return;
-    const { small, pixels, features, view } = this.frame;
-    for (const resource of new Set([small, pixels, view, ...features])) resource.destroy();
+    const { small, pixels, features, view, cells } = this.frame;
+    const marks = cells ? [cells.changed, cells.marks, cells.marked] : [];
+    for (const resource of new Set([small, pixels, view, ...features, ...marks])) resource.destroy();
     this.frame = undefined;
   }
 }

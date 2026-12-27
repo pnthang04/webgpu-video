@@ -31,6 +31,9 @@ jobs:
   shaders:
     name: Shaders on a software GPU
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        model: [espcn-x3, spanv2-x4, spanv2h-x4]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +44,7 @@ jobs:
         run: |
           npx vite --port 5199 --strictPort --host 127.0.0.1 &
           curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:5199/tune.html
-          node scripts/bench.mjs --gpu software --url "http://127.0.0.1:5199/tune.html#check"
+          node scripts/bench.mjs --gpu software --url "http://127.0.0.1:5199/tune.html#check=${{ matrix.model }}"
 
   model:
     name: Model quality gate

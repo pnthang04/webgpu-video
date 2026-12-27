@@ -38,7 +38,20 @@ SPANV2 upscaling 640×360 to 2560×1440. 30 fps leaves 33 ms per frame.
 
 <sub>Median of 40 runs after a 1 second GPU warm-up, Chrome 160, Windows 11. The fastest ONNX Runtime setup fixes the image size and turns on graph capture. Input and output stay on the GPU for every runner. Error is against ONNX Runtime on the CPU with random noise as input, for values from 0 to 1; on real video the 16-bit version has the same PSNR. Raw data: [docs/benchmarks](docs/benchmarks).</sub>
 
-On the RX 5500M the demo held 30 fps for 70 seconds, losing 8 of about 2,100 frames. That is close to the limit, so 480p video is still too much. The Radeon Vega is not fast enough, so the page shows the original there and the video stays smooth.
+On the RX 5500M the demo held 30 fps for 70 seconds, losing 8 of about 2,100 frames. That is close to the limit, so film at 480p is still too much. The Radeon Vega is not fast enough, so the page shows the original there and the video stays smooth.
+
+### Recomputing only what changed
+
+Lectures and screen recordings mostly stand still. The engine compares every frame with the previous one on the GPU and runs the model only where something changed. The result is **identical to the last bit** to recomputing the whole picture.
+
+| Real playback on an RX 5500M | Picture recomputed | GPU per frame | Frames lost |
+|---|---:|---:|---:|
+| 480p screen recording, whole picture | 100% | 40 ms | 22-23% |
+| 480p screen recording, **only changes** | 16% | **17 ms** | **0.4-2.1%** |
+| 360p film, whole picture | 100% | 25 ms | 0-2% |
+| 360p film, only changes | 99% | 25 ms | 0-2% |
+
+<sub>Four rounds in two orders, decoding on the CPU. Whichever ran first lost about 2% of its frames while starting. The screen recording is synthetic: code being typed, a webcam in the corner, scrolling every 3 seconds, another page every 8 seconds.</sub>
 
 ### Quality
 
@@ -85,7 +98,8 @@ flowchart LR
 1. **Merged steps.** The convolution, addition and multiplication of each attention block share one shader, which saves trips to memory. The last three layers are merged as well.
 2. **Two pixels at a time.** Neighbors share most of their input and all of their weights.
 3. **Careful rollout.** Like a new version on a server: time one frame, run hidden for 1.5 seconds, and only show the result if the GPU keeps up. When frames get lost it goes back to the original and waits longer before each new try. A missing measurement never turns the model on.
-4. **No backlog.** When the GPU falls behind, new frames are dropped instead of queued.
+4. **Compute only what changed.** The picture is split into 8×16 cells. Changed cells grow by 16 pixels, exactly how far the model looks, and all others keep their previous result.
+5. **No backlog.** When the GPU falls behind, new frames are dropped instead of queued.
 
 ## Run it
 
@@ -120,7 +134,7 @@ npm run build:extension
 1. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `dist-extension` folder.
 2. Open a YouTube video, set the quality to **360p** and press **NÉT**. Yellow means the GPU is being measured or cannot keep up, green means the video is being sharpened.
 
-On an RX 5500M, YouTube at 360p plays at the full 30 fps and the model takes about 24 ms per frame (tested for about 40 seconds). When the GPU cannot keep up, the original picture shows again. Videos taller than 480p are left alone.
+On an RX 5500M, YouTube at 360p plays at the full 30 fps and the model takes about 24 ms per frame (tested for about 40 seconds). A [Python course](https://www.youtube.com/watch?v=rfscVS0vtbw) at 480p also plays at 30 fps, because only about 20% of the picture has to be recomputed. When the GPU cannot keep up, the original picture shows again. Lectures and screen recordings can be watched at 480p. Videos taller than 480p are left alone.
 
 ## CI/CD
 
@@ -129,7 +143,7 @@ Every push runs four jobs in parallel. The demo is published only when all of th
 | Job | Blocks when |
 |---|---|
 | **Test and build** | Types, the controller or the weight packing are wrong |
-| **Shaders** | Any shader differs from ONNX Runtime, on a software GPU |
+| **Shaders** | Any shader differs from ONNX Runtime, or computing part of the picture gives a different result than computing all of it. Runs on a software GPU |
 | **Model quality** | A checksum does not match the registry, the live model does not beat bicubic by enough, or another model is better |
 | **Kubernetes** | An update drops even one request |
 

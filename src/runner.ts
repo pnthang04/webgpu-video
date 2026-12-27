@@ -23,6 +23,8 @@ export class Runner {
   dropped = 0;
   /** Milliseconds of each GPU pass, averaged over recent frames so the numbers stay readable. */
   timings: number[] = [];
+  /** Share of the picture that had changed and was recomputed, averaged like the timings. */
+  recomputed = 1;
   private finished: number[] = [];
   private inFlight = 0;
   private trialRunning = false;
@@ -72,7 +74,9 @@ export class Runner {
     });
     if (runModel) {
       void upscaler.readTimings().then((latest) => {
-        if (latest) this.timings = latest.map((ms, i) => (this.timings[i] ?? ms) * 0.9 + ms * 0.1);
+        if (!latest) return;
+        this.timings = latest.map((ms, i) => (this.timings[i] ?? ms) * 0.9 + ms * 0.1);
+        this.recomputed = this.recomputed * 0.9 + upscaler.recomputed * 0.1;
       });
     } else if (startTrial) {
       void this.runTrial(event.frameMs);

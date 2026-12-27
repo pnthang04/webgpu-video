@@ -11,6 +11,8 @@ Mục tiêu ban đầu là 270p lên 1080p. Bước 1 cho thấy thu video 360p 
 | 3. Tối ưu có bằng chứng | 92,9 ms (ONNX Runtime nhanh nhất) xuống 29,7 ms. Xem [nhật ký](EXPERIMENTS.md) | Xong |
 | 4. Trị vết nén | Tinh chỉnh 50 phút trên CPU, không cần Colab. Ở CRF 23: từ +0,43 lên +0,85 dB, không clip nào kém bicubic | Xong |
 | 5. Tự thích ứng | Bật từ từ, tự lùi, danh sách model có checksum | Xong |
+| 6. Dùng ngoài đời | Extension YouTube, 30 fps ở 360p | Xong |
+| 7. Chỉ tính vùng thay đổi | Video màn hình 480p: từ 40 xuống 17 ms mỗi khung, kết quả giống hệt | Xong |
 
 ## Phần dành cho bạn
 
@@ -30,11 +32,11 @@ Code chạy được chưa đủ, phỏng vấn sẽ hỏi *vì sao*. Tự làm 
 - Model chậm 2,7 lần khi phát video thật. Bốn giả thuyết là gì, thí nghiệm nào loại từng cái, và số đo nào chứng minh cái cuối?
 - Vì sao chép thêm 128 MB vô ích lại làm nhanh hơn? Vì sao không bật cho mọi GPU?
 - Vì sao bộ điều khiển phải chạy ngầm 1,5 giây thay vì đo một khung rồi quyết định?
+- Vì sao chỉ tính lại một phần hình mà kết quả vẫn giống hệt? Lề 16 điểm ảnh từ đâu ra?
 - PSNR tăng có nghĩa là hình đẹp hơn không?
 
 ## Có thể làm tiếp
 
-- **Bỏ qua vùng đứng yên:** chỉ tính lại phần ảnh có thay đổi. Hợp với bài giảng, màn hình code. Khó ở chỗ vết nén làm vùng đứng yên vẫn đổi nhẹ.
 - **Dùng thông tin khung trước:** model hiện xử lý từng khung riêng, nên có thể nhấp nháy.
 - **Tìm lượng chép vừa đủ:** 128 MB tốn khoảng 3 ms mỗi khung. Dùng `playback-test.html#copyMb=80,96,112` để tìm mức thấp nhất mà vẫn ổn định. Bài này rất đáng làm.
 

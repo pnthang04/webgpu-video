@@ -18,7 +18,24 @@ export interface Kernel {
   halfStorage?: boolean;
   /** Store all pixels of one channel group together, instead of all channels of one pixel. */
   planar?: boolean;
+  /** Only recompute the parts of the picture that changed since the last frame. See `cellsShader`. */
+  sparse?: boolean;
 }
+
+/** Size in pixels of the pieces of the picture that are recomputed or kept as a whole. */
+export const CELL = [8, 16] as const;
+/** Marks on a cell: compute it in the layers before the last one, and in the last one. */
+const IN_LAYERS = 1;
+const IN_OUTPUT = 2;
+
+const cellOf = (pixel: string) =>
+  `(${pixel}.y / ${CELL[1]}) * ((size.x + ${CELL[0] - 1}) / ${CELL[0]}) + ${pixel}.x / ${CELL[0]}`;
+/**
+ * Leave early where nothing changed. An indirect dispatch of only the marked cells sounds better but
+ * added 0.4 ms to every layer on an RX 5500M, more than starting and leaving all these invocations.
+ */
+const skipUnless = (mark: number) => `  if ((cells[${cellOf('p')}] & ${mark}) == 0) { return; }`;
+const cellsBinding = (binding: number) => `@group(0) @binding(${binding}) var<storage, read> cells: array<u32>;`;
 
 /**
  * Every image buffer has this many empty pixels on each side. They stay zero, which is the padding
@@ -164,6 +181,7 @@ ${
 @group(0) @binding(7) var<storage, read> guide_bias: array<${V}>;`
     : ''
 }
+${tuning.sparse ? cellsBinding(attention ? 8 : 5) : ''}
 ${INDEX}
 ${store.functions}
 
@@ -171,6 +189,7 @@ ${store.functions}
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = vec2i(id.xy) * vec2i(${bw}, ${bh});
   if (any(p >= size)) { return; }
+${tuning.sparse ? skipUnless(IN_LAYERS) : ''}
 ${outGroups < total ? `  let first = i32(id.z) * ${outGroups};` : ''}
 ${lines(sums, ({ g, name }) => `  var ${name} = bias[${outGroups < total ? 'first + ' : ''}${g}];`)}
   let corner = index(p - ${pad});
@@ -202,6 +221,7 @@ export function headShader({ inChannels, outChannels }: HeadLayer, kernel: Kerne
 @group(0) @binding(4) var<storage, read> pixel_weights: array<mat3x4<${S}>>;
 @group(0) @binding(5) var<storage, read> depth_weights: array<vec4<${S}>>;
 @group(0) @binding(6) var<storage, read> point_weights: array<mat4x4<${S}>>;
+${kernel.sparse ? cellsBinding(7) : ''}
 ${INDEX}
 ${store.functions}
 
@@ -209,6 +229,7 @@ ${store.functions}
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = vec2i(id.xy);
   if (any(p >= size)) { return; }
+${kernel.sparse ? skipUnless(IN_OUTPUT) : ''}
 ${store.plane}
 ${lines(outGroups, (g) => `  var s${g} = vec4<${S}>(0);`)}
   for (var tap = 0; tap < 25; tap++) {
@@ -237,6 +258,7 @@ export function prepareShader(kernel: Kernel, color: boolean): string {
 @group(0) @binding(2) var smooth_sampler: sampler;
 @group(0) @binding(3) var small: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(4) var<storage, read_write> pixels: array<${color ? `vec4<${S}>` : S}>;
+${kernel.sparse ? '@group(0) @binding(5) var<storage, read_write> changed: array<atomic<u32>>;' : ''}
 ${LUMA}
 ${INDEX}
 
@@ -247,7 +269,42 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let uv = (vec2f(p) + 0.5) / vec2f(size);
   let color = textureSampleBaseClampToEdge(frame, smooth_sampler, uv).rgb;
   textureStore(small, p, vec4f(color, 1.0));
-  pixels[index(p)] = ${color ? `vec4<${S}>(vec4f(color, 0.0))` : `${S}(dot(color, LUMA))`};
+  let value = ${color ? `vec4<${S}>(vec4f(color, 0.0))` : `${S}(dot(color, LUMA))`};
+${kernel.sparse ? `  if (any(pixels[index(p)] != value)) { atomicStore(&changed[${cellOf('p')}], 1); }` : ''}
+  pixels[index(p)] = value;
+}`;
+}
+
+/**
+ * Mark the cells to recompute. `reach` is how many pixels away the model looks. A changed pixel
+ * changes the output up to that far away. The layers before the last one need the same margin again:
+ * their earlier results were overwritten, so what surrounds the marked cells is wrong, and every
+ * layer lets that creep in by one more pixel. With both margins the result is exactly the same as
+ * when the whole picture is recomputed.
+ */
+export function cellsShader(reach: number): string {
+  const [x, y] = CELL.map((size) => Math.ceil(reach / size));
+  return /* wgsl */ `
+@group(0) @binding(0) var<uniform> size: vec2i;
+@group(0) @binding(1) var<storage, read> changed: array<u32>;
+@group(0) @binding(2) var<storage, read_write> cells: array<u32>;
+@group(0) @binding(3) var<storage, read_write> marked: atomic<u32>;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let cell = vec2i(id.xy);
+  let count = (size + vec2i(${CELL[0] - 1}, ${CELL[1] - 1})) / vec2i(${CELL.join(', ')});
+  if (any(cell >= count)) { return; }
+  var marks = 0u;
+  for (var y = max(cell.y - ${2 * y}, 0); y <= min(cell.y + ${2 * y}, count.y - 1); y++) {
+    for (var x = max(cell.x - ${2 * x}, 0); x <= min(cell.x + ${2 * x}, count.x - 1); x++) {
+      if (changed[y * count.x + x] == 0) { continue; }
+      marks |= ${IN_LAYERS};
+      if (all(abs(vec2i(x, y) - cell) <= vec2i(${x}, ${y}))) { marks |= ${IN_OUTPUT}; }
+    }
+  }
+  cells[cell.y * count.x + cell.x] = marks;
+  if (marks != 0) { atomicAdd(&marked, 1); }
 }`;
 }
 

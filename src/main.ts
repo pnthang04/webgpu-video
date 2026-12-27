@@ -139,6 +139,7 @@ async function start(): Promise<void> {
           : 'Đang đo tốc độ GPU';
     const total = timings.reduce((sum, ms) => sum + ms, 0);
     $('gpu-time').textContent = timings.length ? `${total.toFixed(1)} ms` : gpu.hasTimestamps ? '–' : 'không đo được';
+    $('recomputed').textContent = timings.length ? `${Math.round(runner.recomputed * 100)}%` : '–';
     $('passes').replaceChildren(
       ...timings.map((ms, i) => {
         const row = document.createElement('li');

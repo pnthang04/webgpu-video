@@ -38,7 +38,20 @@ SPANV2 phóng 640×360 lên 2560×1440. Muốn đạt 30 fps thì mỗi khung ph
 
 <sub>Trung vị của 40 lần, sau 1 giây làm nóng GPU, Chrome 160, Windows 11. Cấu hình nhanh nhất của ONNX Runtime là cố định kích thước ảnh và bật graph capture. Dữ liệu vào và ra đều nằm sẵn trên GPU. Sai số so với ONNX Runtime trên CPU với ảnh nhiễu ngẫu nhiên, giá trị từ 0 đến 1; trên video thật, bản 16-bit cho cùng PSNR. Số liệu gốc: [docs/benchmarks](docs/benchmarks).</sub>
 
-Trên RX 5500M, demo giữ 30 fps trong 70 giây liên tục, mất 8 khung trong khoảng 2.100. Mức này sát giới hạn, nên video 480p thì chưa kịp. Radeon Vega chưa đủ nhanh, nên trang tự phát bản gốc và video vẫn mượt.
+Trên RX 5500M, demo giữ 30 fps trong 70 giây liên tục, mất 8 khung trong khoảng 2.100. Mức này sát giới hạn, nên phim 480p thì chưa kịp. Radeon Vega chưa đủ nhanh, nên trang tự phát bản gốc và video vẫn mượt.
+
+### Chỉ tính lại vùng thay đổi
+
+Bài giảng và video quay màn hình phần lớn đứng yên. Engine so từng khung với khung trước ngay trên GPU và chỉ chạy model ở chỗ có thay đổi. Kết quả **giống hệt từng bit** so với tính cả hình.
+
+| Video phát thật trên RX 5500M | Phần hình tính lại | GPU mỗi khung | Khung bị mất |
+|---|---:|---:|---:|
+| Quay màn hình 480p, tính cả hình | 100% | 40 ms | 22-23% |
+| Quay màn hình 480p, **chỉ vùng thay đổi** | 16% | **17 ms** | **0,4-2,1%** |
+| Phim 360p, tính cả hình | 100% | 25 ms | 0-2% |
+| Phim 360p, chỉ vùng thay đổi | 99% | 25 ms | 0-2% |
+
+<sub>Bốn vòng, hai thứ tự, giải mã bằng CPU. Vòng nào chạy trước cũng mất khoảng 2% khung lúc khởi động. Video màn hình là clip dựng: code đang gõ, webcam ở góc, cuộn trang mỗi 3 giây, đổi trang mỗi 8 giây.</sub>
 
 ### Chất lượng
 
@@ -85,7 +98,8 @@ flowchart LR
 1. **Gộp phép tính.** Tích chập, cộng và nhân của khối attention nằm chung một shader, nên bớt được nhiều lần đọc ghi bộ nhớ. Ba lớp cuối cũng gộp thành một.
 2. **Hai điểm ảnh mỗi lượt.** Hai điểm cạnh nhau dùng chung phần lớn dữ liệu và cùng bộ trọng số.
 3. **Bật từ từ, tự lùi.** Giống đưa phiên bản mới lên server: đo một khung, chạy ngầm 1,5 giây, đủ nhanh mới hiện kết quả. Bỏ khung nhiều thì quay về bản gốc và chờ lâu dần trước khi thử lại. Thiếu số đo thì không bật.
-4. **Không để dồn khung.** GPU không kịp thì khung mới bị bỏ thay vì xếp hàng làm trễ hình.
+4. **Chỉ tính chỗ thay đổi.** Hình chia thành ô 8×16. Ô có thay đổi được nới ra 16 điểm ảnh, đúng bằng tầm nhìn của model, các ô còn lại giữ kết quả cũ.
+5. **Không để dồn khung.** GPU không kịp thì khung mới bị bỏ thay vì xếp hàng làm trễ hình.
 
 ## Chạy thử
 
@@ -120,7 +134,7 @@ npm run build:extension
 1. Mở `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** rồi chọn thư mục `dist-extension`.
 2. Mở một video YouTube, chọn chất lượng **360p**, bấm **NÉT**. Chữ vàng là đang đo GPU hoặc GPU chưa kịp, chữ xanh là đang làm nét.
 
-Trên RX 5500M, YouTube 360p chạy đủ 30 fps, model mất khoảng 24 ms mỗi khung (thử trong khoảng 40 giây). GPU không kịp thì hình gốc hiện lại. Video cao hơn 480p được để nguyên.
+Trên RX 5500M, YouTube 360p chạy đủ 30 fps, model mất khoảng 24 ms mỗi khung (thử trong khoảng 40 giây). Một [khóa học Python](https://www.youtube.com/watch?v=rfscVS0vtbw) ở 480p cũng đủ 30 fps, vì chỉ khoảng 20% hình phải tính lại. GPU không kịp thì hình gốc hiện lại. Bài giảng và video màn hình có thể xem ở 480p. Video cao hơn 480p được để nguyên.
 
 ## CI/CD
 
@@ -129,7 +143,7 @@ Mỗi lần push, GitHub Actions chạy bốn việc song song. Cả bốn qua t
 | Bước | Chặn khi |
 |---|---|
 | **Test và build** | Lỗi kiểu, hoặc bộ điều khiển và cách xếp trọng số sai |
-| **Shader** | Bất kỳ shader nào lệch khỏi ONNX Runtime, chạy trên GPU giả lập |
+| **Shader** | Bất kỳ shader nào lệch khỏi ONNX Runtime, hoặc tính một phần hình cho kết quả khác tính cả hình. Chạy trên GPU giả lập |
 | **Chất lượng model** | Checksum không khớp danh sách model, model đang dùng không đủ hơn bicubic, hoặc có model khác tốt hơn |
 | **Kubernetes** | Cập nhật phiên bản làm rớt dù chỉ một request |
 
