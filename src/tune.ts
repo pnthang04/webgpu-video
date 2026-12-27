@@ -50,7 +50,7 @@ async function checkShaders(models: string[]): Promise<string> {
       const limit = upscaler.kernel.halfStorage ? 0.02 : 1e-4;
       rows.push({ model: name, kernel: label, error, limit, ok: error <= limit });
       if (upscaler.kernel.sparse) {
-        const { error, recomputed } = await checkSparse(upscaler);
+        const { error, recomputed } = await checkSparse(gpu, upscaler);
         const isPartial = !gpu.hasTimestamps || recomputed < 1;
         rows.push({ model: name, kernel: 'Chỉ vùng thay đổi', error, limit: 0, recomputed, ok: error === 0 && isPartial });
       }

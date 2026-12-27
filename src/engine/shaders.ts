@@ -250,11 +250,11 @@ ${lines(outGroups, (g) => {
 }
 
 /** Shrink the video frame to the working size and store what the model reads: brightness or color. */
-export function prepareShader(kernel: Kernel, color: boolean): string {
+export function prepareShader(kernel: Kernel, color: boolean, input = 'texture_external'): string {
   const S = kernel.scalar;
   return /* wgsl */ `${header(kernel)}
 @group(0) @binding(0) var<uniform> size: vec2i;
-@group(0) @binding(1) var frame: texture_external;
+@group(0) @binding(1) var frame: ${input};
 @group(0) @binding(2) var smooth_sampler: sampler;
 @group(0) @binding(3) var small: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(4) var<storage, read_write> pixels: array<${color ? `vec4<${S}>` : S}>;

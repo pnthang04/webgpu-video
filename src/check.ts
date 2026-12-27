@@ -3,7 +3,7 @@ import spanFixture from '../tests/fixtures/spanv2-x4.json';
 import spanHFixture from '../tests/fixtures/spanv2h-x4.json';
 import { maxDifference, pixelShuffle } from './engine/cpu';
 import { inputChannels, type Model } from './engine/model';
-import type { Upscaler } from './engine/upscaler';
+import type { Gpu, Upscaler } from './engine/upscaler';
 import { groupsOf4 } from './engine/weights';
 
 /** A small random image and what ONNX Runtime makes of it on the CPU. */
@@ -39,20 +39,24 @@ export async function checkError(upscaler: Upscaler, model: Model): Promise<numb
  * Largest difference between recomputing only what changed and recomputing everything. It must be 0.
  * The size is not a multiple of a cell, and the changes sit in corners, at edges and in the middle.
  */
-export async function checkSparse(upscaler: Upscaler): Promise<{ error: number; recomputed: number }> {
+export async function checkSparse({ device }: Gpu, upscaler: Upscaler): Promise<{ error: number; recomputed: number }> {
   const [width, height] = [230, 150];
   let state = 1;
   const random = () => (state = (state * 48271) % 2147483647) & 255;
   const image = Uint8Array.from({ length: width * height * 4 }, random);
+  const texture = device.createTexture({
+    size: [width, height],
+    format: 'rgba8unorm',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  });
   const show = (runModel: boolean, ...changes: [x: number, y: number, size: number][]) => {
     for (const [left, top, size] of changes) {
       for (let y = top; y < top + size; y++) {
         for (let x = left; x < left + size; x++) image[(y * width + x) * 4 + (random() % 3)] ^= 1 + (random() & 127);
       }
     }
-    const frame = new VideoFrame(image, { format: 'RGBX', codedWidth: width, codedHeight: height, timestamp: 0 });
-    upscaler.process(frame, { runModel, measure: true });
-    frame.close();
+    device.queue.writeTexture({ texture }, image, { bytesPerRow: width * 4 }, [width, height]);
+    upscaler.process(texture, { runModel, measure: true });
   };
   let [error, recomputed] = [0, 0];
   const compare = async () => {
@@ -81,5 +85,6 @@ export async function checkSparse(upscaler: Upscaler): Promise<{ error: number; 
   show(false, [200, 10, 2]);
   show(true);
   await compare();
+  texture.destroy();
   return { error, recomputed };
 }

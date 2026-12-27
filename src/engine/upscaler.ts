@@ -92,6 +92,7 @@ export class Upscaler {
   private readonly queries?: { set: GPUQuerySet; resolve: GPUBuffer; read: GPUBuffer };
   private readonly busywork?: { copies: number; source: GPUBuffer; target: GPUBuffer };
   private frame?: Frame;
+  private prepareTexture?: GPUComputePipeline;
   /** Share of the picture that went through the layers in the latest measured frame. */
   recomputed = 1;
 
@@ -214,15 +215,17 @@ export class Upscaler {
    * Process one video frame. Draw it afterwards with `draw`. Without `runModel` only the plain side
    * is updated, and what changed is remembered for the next run. `measure` makes `readTimings` work.
    */
-  process(source: HTMLVideoElement | VideoFrame, { runModel = true, measure = false } = {}): void {
+  process(source: HTMLVideoElement | VideoFrame | GPUTexture, { runModel = true, measure = false } = {}): void {
     const frame = this.requireFrame();
     const { device } = this.gpu;
     const encoder = device.createCommandEncoder();
     // The browser hands over the decoded frame directly; it is only valid until this task ends.
-    const external = device.importExternalTexture({ source });
-    const group = this.bind(this.prepare, [
+    const isTexture = source instanceof GPUTexture;
+    const input = isTexture ? source.createView() : device.importExternalTexture({ source });
+    const pipeline = isTexture ? this.pipelineForTextures() : this.prepare;
+    const group = this.bind(pipeline, [
       { buffer: frame.view, size: 8 },
-      external,
+      input,
       this.sampler,
       frame.small.createView(),
       { buffer: frame.pixels },
@@ -230,7 +233,7 @@ export class Upscaler {
     ]);
     const timed = measure && runModel && this.queries?.read.mapState === 'unmapped';
     const pass = this.beginPass(encoder, 0, timed);
-    pass.setPipeline(this.prepare);
+    pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
     pass.dispatchWorkgroups(Math.ceil(frame.width / 8), Math.ceil(frame.height / 8));
     pass.end();
@@ -241,6 +244,16 @@ export class Upscaler {
       for (let i = 0; i < copies; i++) encoder.copyBufferToBuffer(from, 0, to, 0, from.size);
     }
     device.queue.submit([encoder.finish()]);
+  }
+
+  /** Only the shader check uses textures: Chrome on Linux cannot import video frames without a GPU. */
+  private pipelineForTextures(): GPUComputePipeline {
+    const code = prepareShader(this.kernel, inputChannels(this.model) === 3, 'texture_2d<f32>');
+    this.prepareTexture ??= this.gpu.device.createComputePipeline({
+      layout: 'auto',
+      compute: { module: this.gpu.device.createShaderModule({ code }), entryPoint: 'main' },
+    });
+    return this.prepareTexture;
   }
 
   /** Draw the latest result. `split` is the fraction of the width that shows the untouched frame. */
