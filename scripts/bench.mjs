@@ -49,7 +49,7 @@ const browser = spawn(chrome, [
 
 try {
   const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
+  for (let i = 0; i < 600 && !existsSync(portFile); i++) await sleep(100); // A busy CI machine needs a while.
   const port = readFileSync(portFile, 'utf8').split('\n')[0];
   let page;
   for (let i = 0; i < 50 && !page; i++) {

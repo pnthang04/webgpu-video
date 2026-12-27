@@ -32,6 +32,7 @@ jobs:
     name: Shaders on a software GPU
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         model: [espcn-x3, spanv2-x4, spanv2h-x4]
     timeout-minutes: 15
@@ -57,8 +58,8 @@ jobs:
           for model in espcn spanv2; do
             uv run --no-project --python 3.12 --with onnx --with onnxruntime --with numpy scripts/convert_$model.py
           done
-          git diff --exit-code -- public/models/*.bin public/models/*.json
-          git checkout -- public/models # The .onnx bytes may depend on the onnx version.
+          uv run --no-project --python 3.12 --with numpy scripts/check_weights.py
+          git checkout -- public/models # Test the published files, whose checksums are registered.
       - name: Live model is registered and beats the others, also on compressed video
         run: >
           uv run --no-project --python 3.12 --with av --with onnxruntime --with numpy --with pillow
@@ -78,9 +79,13 @@ jobs:
         run: |
           kubectl apply -k k8s
           kubectl rollout status deployment/webgpu-video --timeout=120s
+          kubectl -n kube-system rollout status deployment/coredns --timeout=120s
       - name: Update without dropping a request
         run: |
           kubectl run probe --image=curlimages/curl:8.11.1 --restart=Never --command -- sh -c '
+            # Start counting once the name resolves. A new cluster needs a moment for that.
+            until curl -fsS -m 2 -o /dev/null http://webgpu-video/; do sleep 1; done
+            touch /tmp/started
             failed=0
             for i in $(seq 300); do
               curl -fsS -m 2 -o /dev/null http://webgpu-video/ || failed=$((failed + 1))
@@ -89,6 +94,7 @@ jobs:
             echo "failed requests: $failed"
             test "$failed" -eq 0'
           kubectl wait --for=condition=Ready pod/probe --timeout=60s
+          timeout 60 sh -c "until kubectl exec probe -- test -f /tmp/started; do sleep 1; done"
           kubectl rollout restart deployment/webgpu-video
           kubectl rollout status deployment/webgpu-video --timeout=120s
           kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/probe --timeout=120s
