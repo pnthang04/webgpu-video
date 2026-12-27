@@ -18,6 +18,11 @@ export class Controller {
   private seen = 0;
   private recent: boolean[] = [];
 
+  /** Whether the GPU was too slow at the last attempt, as opposed to not having been tried yet. */
+  get hasFailed(): boolean {
+    return this.phase === 'plain' && this.wait > FIRST_WAIT_MS;
+  }
+
   /** Whether to time the model on the next frame. */
   wantsTrial(now: number): boolean {
     return this.phase === 'plain' && now >= this.nextTrial;

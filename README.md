@@ -106,6 +106,22 @@ npm run dev -- --port 5199
 > [!TIP]
 > Trên laptop hai GPU, Chrome thường dùng GPU tích hợp. Muốn dùng card rời: Windows Settings → System → Display → Graphics → Chrome → High performance.
 
+## Dùng trên YouTube
+
+![Cùng một khung hình YouTube 360p: bản gốc bên trái, đã làm nét bên phải](docs/images/youtube.webp)
+
+Extension Chrome thêm nút **NÉT** vào trình phát YouTube. Nó dùng chung engine và bộ điều khiển với trang demo, không xin quyền nào ngoài YouTube và không gửi dữ liệu đi đâu.
+
+```sh
+npm install
+npm run build:extension
+```
+
+1. Mở `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** rồi chọn thư mục `dist-extension`.
+2. Mở một video YouTube, chọn chất lượng **360p**, bấm **NÉT**. Chữ vàng là đang đo GPU hoặc GPU chưa kịp, chữ xanh là đang làm nét.
+
+Trên RX 5500M, YouTube 360p chạy đủ 30 fps, model mất khoảng 24 ms mỗi khung (thử trong khoảng 40 giây). GPU không kịp thì hình gốc hiện lại. Video cao hơn 480p được để nguyên.
+
 ## CI/CD
 
 Mỗi lần push, GitHub Actions chạy bốn việc song song. Cả bốn qua thì demo mới được đăng.
@@ -137,6 +153,7 @@ scripts/        chuyển model, chấm chất lượng, tinh chỉnh, đo tự �
 public/models/  model và danh sách phiên bản
 docs/           kế hoạch, nhật ký thí nghiệm, số liệu gốc
 tests/          kiểm thử
+extension/      khai báo extension YouTube, mã ở src/extension.ts
 k8s/            cấu hình Kubernetes
 ```
 

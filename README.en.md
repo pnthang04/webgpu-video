@@ -106,6 +106,22 @@ npm run dev -- --port 5199
 > [!TIP]
 > On laptops with two GPUs, Chrome usually picks the integrated one. To change it: Windows Settings → System → Display → Graphics → Chrome → High performance.
 
+## Use it on YouTube
+
+![The same 360p YouTube frame: original on the left, sharpened on the right](docs/images/youtube.webp)
+
+A Chrome extension adds a **NÉT** ("sharp") button to the YouTube player. It shares the engine and the controller with the demo page, asks for no permission besides YouTube, and sends no data anywhere.
+
+```sh
+npm install
+npm run build:extension
+```
+
+1. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `dist-extension` folder.
+2. Open a YouTube video, set the quality to **360p** and press **NÉT**. Yellow means the GPU is being measured or cannot keep up, green means the video is being sharpened.
+
+On an RX 5500M, YouTube at 360p plays at the full 30 fps and the model takes about 24 ms per frame (tested for about 40 seconds). When the GPU cannot keep up, the original picture shows again. Videos taller than 480p are left alone.
+
 ## CI/CD
 
 Every push runs four jobs in parallel. The demo is published only when all of them pass.
@@ -137,6 +153,7 @@ scripts/        model conversion, scoring, fine-tuning, benchmarks
 public/models/  models and their registry
 docs/           plan, experiment log, raw data
 tests/          tests
+extension/      YouTube extension manifest, code in src/extension.ts
 k8s/            Kubernetes configuration
 ```
 

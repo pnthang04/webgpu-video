@@ -41,8 +41,10 @@ describe('controller', () => {
     ['a hopelessly slow GPU', FRAME * 6, FRAME],
   ])('does not even start the shadow phase on %s', (_, ms, frameMs) => {
     const controller = new Controller();
+    expect(controller.hasFailed).toBe(false);
     controller.trialDone(ms, frameMs, 0);
     expect(controller.phase).toBe('plain');
+    expect(controller.hasFailed).toBe(true);
     expect(controller.wantsTrial(FIRST_WAIT_MS - 1)).toBe(false);
     expect(controller.wantsTrial(FIRST_WAIT_MS)).toBe(true);
   });

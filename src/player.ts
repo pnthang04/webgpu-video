@@ -1,4 +1,5 @@
 import { createFile, DataStream, Endianness, MP4BoxBuffer, type Sample } from 'mp4box';
+import { type OnFrame, watchFrames } from './frames';
 
 /** A looping, silent video that hands out every frame when it is due. */
 export interface Player {
@@ -9,18 +10,6 @@ export interface Player {
   pause(): void;
   close(): void;
 }
-
-export interface FrameEvent {
-  source: HTMLVideoElement | VideoFrame;
-  width: number;
-  height: number;
-  /** Time between two frames of the video, NaN while unknown. */
-  frameMs: number;
-  /** Frames that could not be shown because the page was too busy. */
-  skipped: number;
-}
-
-type OnFrame = (event: FrameEvent) => void;
 
 /** Above this, decoding on the CPU takes too much of it. */
 const MAX_CPU_HEIGHT = 720;
@@ -230,19 +219,16 @@ async function feed(
 class ElementPlayer implements Player {
   readonly decodesOnCpu = false;
   private readonly url: string;
-  private frameMs = NaN;
-  private lastTime = NaN;
-  private lastCount = NaN;
-  private callback = 0;
+  private readonly stopWatching: () => void;
 
   constructor(
     file: Blob,
     private readonly video: HTMLVideoElement,
-    private readonly onFrame: OnFrame,
+    onFrame: OnFrame,
   ) {
     this.url = URL.createObjectURL(file);
     video.src = this.url;
-    this.callback = video.requestVideoFrameCallback(this.next);
+    this.stopWatching = watchFrames(video, onFrame);
   }
 
   get paused(): boolean {
@@ -253,20 +239,9 @@ class ElementPlayer implements Player {
   pause = () => this.video.pause();
 
   close(): void {
-    this.video.cancelVideoFrameCallback(this.callback);
+    this.stopWatching();
     this.video.pause();
     this.video.removeAttribute('src');
     URL.revokeObjectURL(this.url);
   }
-
-  private readonly next = (_: number, { mediaTime, presentedFrames, width, height }: VideoFrameCallbackMetadata) => {
-    const step = (mediaTime - this.lastTime) * 1000;
-    // The shortest recent step is the real frame time; skipped frames only make steps longer.
-    if (step > 1 && step < 200) this.frameMs = Number.isNaN(this.frameMs) ? step : Math.min(this.frameMs * 1.01, step);
-    const skipped = Math.max(0, presentedFrames - this.lastCount - 1) || 0;
-    this.lastTime = mediaTime;
-    this.lastCount = presentedFrames;
-    this.onFrame({ source: this.video, width, height, frameMs: this.frameMs, skipped });
-    this.callback = this.video.requestVideoFrameCallback(this.next);
-  };
 }

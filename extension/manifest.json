@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "WebGPU Video Upscaler",
+  "version": "0.1.0",
+  "description": "Làm nét video YouTube 360p ngay trên GPU của bạn. Không gửi dữ liệu đi đâu.",
+  "minimum_chrome_version": "121",
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["models/*"],
+      "matches": ["https://www.youtube.com/*"]
+    }
+  ]
+}
